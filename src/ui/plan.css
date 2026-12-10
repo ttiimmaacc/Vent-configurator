@@ -51,6 +51,7 @@
 
 .plan .panels { display: grid; gap: 5mm; margin-top: 6mm; }
 .plan .panels.two { grid-template-columns: 1.25fr 1fr; }
+.plan .panels.three { grid-template-columns: 1fr 1fr 1fr; }
 .plan .psub { font-size: 7.5pt; line-height: 1.3; color: var(--grey); margin-bottom: 3mm; }
 .plan .dpanel svg { font-family: var(--font-text); }
 .plan .kv { display: grid; grid-template-columns: 22mm 1fr; }
@@ -80,6 +81,13 @@
 .plan .jig { text-align: right; }
 .plan .check-row { display: grid; grid-template-columns: 22mm 1fr; margin-top: 4mm; }
 .plan .pill { display: inline-block; border: 1px solid var(--ink); border-radius: 999px; padding: 0 2.2mm; font-size: 7.5pt; line-height: 1.6; white-space: nowrap; }
+.plan .jigspec { margin-top: 5mm; padding-top: 3mm; border-top: 1px solid var(--hair); }
+.plan .jigspec .panels { margin-top: 4mm; }
+.plan .jighead { display: grid; grid-template-columns: 22mm 1fr; column-gap: 3mm; align-items: baseline; }
+.plan .jigrows { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 2mm 6mm; margin-top: 3mm; font-size: 8.5pt; line-height: 1.35; }
+.plan .jigrows .label { margin-bottom: 0.4mm; }
+.plan .jignotes { margin: 3mm 0 0; padding-left: 4mm; font-size: 8.5pt; line-height: 1.4; }
+.plan .jignotes li { margin-top: 1mm; }
 .plan .stations { margin-top: 5mm; padding-top: 3mm; border-top: 1px solid var(--hair); }
 .plan .svals { font-size: 8.5pt; line-height: 1.5; margin-top: 1mm; }
 

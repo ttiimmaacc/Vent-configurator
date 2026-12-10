@@ -52,6 +52,12 @@ export const DEFAULT_PARAMS: Params = {
   stockLength: 2400,
   kerf: 3,
   endTrim: 10,
+
+  jigBushDiameter: 10,
+  jigCutterDiameter: 5,
+  jigSheetThickness: 12,
+  jigPlateLength: 200,
+  jigPlateWidth: 150,
 };
 
 export interface Species {
@@ -251,6 +257,16 @@ export const FIELD_GROUPS: FieldGroup[] = [
       { kind: 'number', key: 'stockLength', label: 'Board length', min: 300, max: 6000, step: 50, unit: 'mm' },
       { kind: 'number', key: 'kerf', label: 'Saw kerf', min: 0, max: 6, step: 0.1, unit: 'mm' },
       { kind: 'number', key: 'endTrim', label: 'End trim per board', min: 0, max: 100, step: 1, unit: 'mm' },
+    ],
+  },
+  {
+    title: 'Jig',
+    fields: [
+      { kind: 'number', key: 'jigBushDiameter', label: 'Guide bush outside ø', min: 4, max: 40, step: 0.1, unit: 'mm', hint: 'The bush that runs in the template slot. Changes the jig only, not the vent.' },
+      { kind: 'number', key: 'jigCutterDiameter', label: 'Housing cutter ø', min: 2, max: 20, step: 0.5, unit: 'mm', when: louvred },
+      { kind: 'number', key: 'jigSheetThickness', label: 'Jig sheet thickness', min: 6, max: 25, step: 0.5, unit: 'mm', hint: 'MDF or birch ply for the template plate and fences.' },
+      { kind: 'number', key: 'jigPlateLength', label: 'Template plate length', min: 80, max: 600, step: 5, unit: 'mm', when: louvred },
+      { kind: 'number', key: 'jigPlateWidth', label: 'Template plate width', min: 60, max: 400, step: 5, unit: 'mm' },
     ],
   },
 ];

@@ -59,7 +59,7 @@ Fixed grilles only. Adjustable (closable) mechanisms are not modelled yet.
 - **Cut list**: grouped by part with stable part IDs.
 - **Stock layout**: rip-then-crosscut layout per board, with kerf and end trim.
 - **Instructions**: machining and assembly steps, hardware, housing or slot stations.
-- **Build plan**: five A4 pages in the Build Plan Style Spec. "Print plan / save PDF" opens the browser print dialog; choose Save as PDF, A4, no margins.
+- **Build plan**: six A4 pages (cover, drawings, materials, machining and stations, jigs with drawings and cut list, assembly) in the Build Plan Style Spec. "Print plan / save PDF" opens the browser print dialog; choose Save as PDF, A4, no margins.
 - **CSV**: cut list, all parts, stock layout, materials.
 
 ## How it is built

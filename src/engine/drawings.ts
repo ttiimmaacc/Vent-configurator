@@ -23,10 +23,10 @@ export interface Drawing {
   dims: DDim[];
 }
 
-const box = (x0: number, y0: number, x1: number, y1: number): Pt[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+export const box = (x0: number, y0: number, x1: number, y1: number): Pt[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 
 /** Intervals of y covered by a polygon along the vertical line x = xc. */
-function sliceAtX(poly: Pt[], xc: number): [number, number][] {
+export function sliceAtX(poly: Pt[], xc: number): [number, number][] {
   const ys: number[] = [];
   for (let i = 0; i < poly.length; i++) {
     const [x1, y1] = poly[i];

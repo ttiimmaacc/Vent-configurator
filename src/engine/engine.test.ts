@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_PRESETS, DEFAULT_PARAMS, RULES, allDrawings, buildInstructions, computeDesign, cutListCsv, r1 } from './index';
+import { BUILT_IN_PRESETS, DEFAULT_PARAMS, RULES, allDrawings, buildInstructions, buildJigs, computeDesign, cutListCsv, r1 } from './index';
 import type { Design, Params } from './index';
 
 const make = (over: Partial<Params> = {}) => computeDesign({ ...DEFAULT_PARAMS, ...over });
@@ -334,5 +334,67 @@ describe('built-in presets', () => {
     expect(d.louvre!.angle).toBe(0);
     expect(d.params.joinery).toBe('mitre');
     expect(d.rebate).toEqual({ width: 15, depth: 12 });
+  });
+});
+
+describe('jigs', () => {
+  it('every jig tag on a step has a jig spec behind it', () => {
+    for (const over of [{}, { construction: 'slotted' as const }, { sections: 1 }, { sectionDirection: 'side' as const }, ...BUILT_IN_PRESETS.map((x) => x.params)]) {
+      const d = computeDesign({ ...DEFAULT_PARAMS, ...over });
+      const ins = buildInstructions(d);
+      const names = new Set(ins.jigs.map((j) => j.name));
+      for (const s of ins.machining.steps) if (s.ref && s.ref !== 'Dowel jig') expect(names.has(s.ref), s.ref).toBe(true);
+    }
+  });
+  it('housing jig is sized from the design and jig inputs', () => {
+    const d = computeDesign(DEFAULT_PARAMS);
+    const p = d.params;
+    const L = d.louvre!;
+    const jig = buildJigs(d).find((j) => j.name === 'Housing jig')!;
+    const part = (c: string) => jig.parts.find((x) => x.code === c)!;
+    expect(part('J1')).toMatchObject({ qty: 1, l: p.jigPlateLength, w: p.jigPlateWidth, t: p.jigSheetThickness });
+    expect(part('J2')).toMatchObject({ qty: 2, l: p.jigPlateLength, w: p.stileWidth, t: p.jigSheetThickness });
+    expect(part('J3')).toMatchObject({ w: L.width, t: L.thickness, l: p.housingDepth - RULES.LOUVRE_END_FLOAT });
+    const off = p.jigBushDiameter - p.jigCutterDiameter;
+    expect(part('J1').note).toContain(`${r1(L.thickness + off)} × ${r1(L.width + off)}`);
+    const plan = jig.drawings[0];
+    expect(plan.dims).toContainEqual({ a: -L.pitch, b: 0, side: 'top', level: 1, text: `${r1(L.pitch)} index` });
+    expect(plan.dims).toContainEqual({ a: -d.grille.t / 2, b: d.grille.t / 2, side: 'left', level: 1 });
+    // The template slot is the housing grown by the bush offset, and sits inside the plate.
+    const hole = plan.shapes[0].holes![0];
+    for (const [x, y] of hole) {
+      expect(Math.abs(x)).toBeLessThan(p.jigPlateLength / 2);
+      expect(Math.abs(y)).toBeLessThan(p.jigPlateWidth / 2);
+    }
+    expect(d.issues.filter((i) => i.rule === 'R14' || i.rule === 'R15')).toEqual([]);
+  });
+
+  it('slot template puts the cut the stile width in from the fence', () => {
+    const d = computeDesign({ ...DEFAULT_PARAMS, construction: 'slotted' });
+    const jig = buildJigs(d)[0];
+    expect(jig.name).toBe('Slot template');
+    expect(jig.drawings[0].dims).toContainEqual({ a: 0, b: d.params.stileWidth, side: 'bottom', level: 1 });
+    expect(jig.drawings[0].dims).toContainEqual({ a: d.params.stileWidth, b: d.params.stileWidth + d.slot!.length, side: 'bottom', level: 1 });
+    expect(d.issues.filter((i) => i.rule === 'R14' || i.rule === 'R15')).toEqual([]);
+  });
+
+  it('jig settings never change the design ID', () => {
+    const a = computeDesign(DEFAULT_PARAMS);
+    const b = computeDesign({ ...DEFAULT_PARAMS, jigBushDiameter: 16, jigPlateLength: 300 });
+    expect(b.id).toBe(a.id);
+  });
+
+  it('jig warnings come with fixes that clear them', () => {
+    for (const over of [{ jigCutterDiameter: 8 }, { jigBushDiameter: 4 }, { jigPlateWidth: 60 }, { jigPlateLength: 80, louvrePitch: 30 }, { construction: 'slotted' as const, slotWidth: 12 }]) {
+      const p = { ...DEFAULT_PARAMS, ...over };
+      const d = computeDesign(p);
+      const jigIssues = d.issues.filter((i) => i.rule === 'R14' || i.rule === 'R15');
+      expect(jigIssues.length, JSON.stringify(over)).toBeGreaterThan(0);
+      for (const i of jigIssues) {
+        expect(i.level).toBe('warning');
+        const fixed = computeDesign({ ...p, ...i.fix!.patch });
+        expect(fixed.issues.some((x) => x.message === i.message), i.message).toBe(false);
+      }
+    }
   });
 });

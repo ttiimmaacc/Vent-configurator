@@ -60,6 +60,13 @@ export interface Params {
   stockLength: number;
   kerf: number;
   endTrim: number;
+
+  /** Shop-made jig. These shape the jig only, never the vent, so they are left out of the design ID. */
+  jigBushDiameter: number;
+  jigCutterDiameter: number;
+  jigSheetThickness: number;
+  jigPlateLength: number;
+  jigPlateWidth: number;
 }
 
 export type Pt = [number, number];

@@ -55,7 +55,7 @@ function stadium(cx: number, cy: number, length: number, width: number, seg = 10
 }
 
 function hashId(p: Params): string {
-  const s = JSON.stringify(Object.keys(p).sort().map((k) => [k, (p as unknown as Record<string, unknown>)[k]]));
+  const s = JSON.stringify(Object.keys(p).filter((k) => !k.startsWith('jig')).sort().map((k) => [k, (p as unknown as Record<string, unknown>)[k]]));
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i);
@@ -273,6 +273,34 @@ export function computeDesign(p: Params): Design {
 
   if (clearW > openW + 0.01 || clearH > openH + 0.01)
     warn('R13', `The grille's clear area (${r1(clearW)} × ${r1(clearH)} mm) is larger than the wall opening (${r1(openW)} × ${r1(openH)} mm), so part of it sits over solid wall.`, ['overlap', 'stileWidth', 'railWidth']);
+
+  // Shop-made jig. Warnings only: the jig never blocks the vent design.
+  const up5 = (x: number) => Math.ceil(x / 5) * 5;
+  if (louvre) {
+    const L = louvre;
+    const c = p.jigCutterDiameter;
+    const off = p.jigBushDiameter - c;
+    if (c > L.thickness)
+      warn('R14', `A ø${c} mm cutter is wider than the ${r1(L.thickness)} mm housing.`, ['jigCutterDiameter', 'louvreThickness'], setTo('jigCutterDiameter', floorHalf(L.thickness)));
+    if (off <= 0)
+      warn('R14', `The guide bush (ø${p.jigBushDiameter} mm) must be larger than the cutter (ø${c} mm).`, ['jigBushDiameter', 'jigCutterDiameter'], setTo('jigBushDiameter', Math.ceil(c) + 2));
+    const a = (L.angle * Math.PI) / 180;
+    const slotAlong = (L.width + Math.max(0, off)) * Math.sin(a) + (L.thickness + Math.max(0, off)) * Math.cos(a);
+    const slotAcross = (L.width + Math.max(0, off)) * Math.cos(a) + (L.thickness + Math.max(0, off)) * Math.sin(a);
+    const needW = Math.max(Tg + 2 * p.jigSheetThickness, slotAcross) + 20;
+    if (p.jigPlateWidth < needW)
+      warn('R15', `The template plate needs to be at least ${up5(needW)} mm wide to span the saddle and slot.`, ['jigPlateWidth', 'jigSheetThickness'], setTo('jigPlateWidth', up5(needW)));
+    const needL = 2 * ((L.perCell > 1 ? L.pitch : 0) + slotAlong / 2) + 40;
+    if (p.jigPlateLength < needL)
+      warn('R15', `The template plate needs to be at least ${up5(needL)} mm long to hold the slot and the index offcut.`, ['jigPlateLength'], setTo('jigPlateLength', up5(needL)));
+  }
+  if (slot && slot.perCell > 0) {
+    if (p.jigBushDiameter <= slot.width)
+      warn('R14', `The guide bush (ø${p.jigBushDiameter} mm) must be larger than the ø${r1(slot.width)} mm slot cutter.`, ['jigBushDiameter', 'slotWidth'], setTo('jigBushDiameter', Math.ceil(slot.width) + 2));
+    const needW = 2 * ((slot.perCell > 1 ? slot.pitch : 0) + (slot.width + Math.max(0, p.jigBushDiameter - slot.width)) / 2) + 40;
+    if (p.jigPlateWidth < needW)
+      warn('R15', `The template plate needs to be at least ${up5(needW)} mm wide to hold the slot and the index key.`, ['jigPlateWidth'], setTo('jigPlateWidth', up5(needW)));
+  }
 
   // Dowels: two per joint when the rail is at least four dowel diameters wide, otherwise one.
   const dowelled = louvred && p.joinery !== 'stub-tenon';

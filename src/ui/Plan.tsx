@@ -297,7 +297,73 @@ export function Plan({ d }: { d: Design }) {
         ))}
       </Page>
 
-      <Page d={d} section="Assembly" page={5} date={date}>
+      <Page d={d} section="Jigs" page={5} date={date}>
+        <h2 className="title">Jigs</h2>
+        <Meta items={[['Jigs', `${ins.jigs.length}`], ['Used in', `steps ${ins.machining.steps.map((x, i) => (x.ref && ins.jigs.some((j) => j.name === x.ref) ? i + 1 : 0)).filter(Boolean).join(', ')}`], ['Count', count]]} />
+        {ins.jigs.map((j) => (
+          <div className="jigspec" key={j.name}>
+            <div className="jighead">
+              <span className="pill">{j.name}</span>
+              <span>{j.purpose}</span>
+            </div>
+            <div className={'panels ' + (j.drawings.length > 2 ? 'three' : 'two')}>
+              {j.drawings.map((dr, i) => (
+                <div key={dr.key} className="dpanel">
+                  <div className="phead">
+                    {i + 1} {dr.title}
+                  </div>
+                  <div className="psub">{dr.subtitle}</div>
+                  <DrawingSvg drawing={dr} width={j.drawings.length > 2 ? 260 : i === 0 ? 400 : 300} height={j.drawings.length > 2 ? 230 : i === 0 ? 300 : 220} maxHeight="62mm" />
+                </div>
+              ))}
+            </div>
+            <div className="jigrows">
+              {j.specs.map(([k, v]) => (
+                <div key={k}>
+                  <div className="label">{k}</div>
+                  <div>{v}</div>
+                </div>
+              ))}
+            </div>
+            <div className="ghead">Jig cut list</div>
+            <table className="ptable">
+              <thead>
+                <tr>
+                  <th style={{ width: '9mm' }}>Code</th>
+                  <th>Part</th>
+                  <th className="n">Qty</th>
+                  <th className="n">Length</th>
+                  <th className="n">Width</th>
+                  <th className="n">Thick</th>
+                  <th style={{ width: '62mm' }}>Material · note</th>
+                </tr>
+              </thead>
+              <tbody>
+                {j.parts.map((r) => (
+                  <tr key={r.code}>
+                    <td>{r.code}</td>
+                    <td>{r.name}</td>
+                    <td className="n">{r.qty}</td>
+                    <td className="n">{r1(r.l)}</td>
+                    <td className="n">{r1(r.w)}</td>
+                    <td className="n">{r1(r.t)}</td>
+                    <td className="grey">
+                      {r.material} · {r.note}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <ol className="jignotes">
+              {j.steps.map((t) => (
+                <li key={t}>{t}</li>
+              ))}
+            </ol>
+          </div>
+        ))}
+      </Page>
+
+      <Page d={d} section="Assembly" page={6} date={date}>
         <h2 className="title">Assembly</h2>
         <Meta items={[['Steps', `${ins.machining.steps.length + 1} to ${ins.machining.steps.length + ins.assembly.steps.length}`], ['Dowels', `${d.dowels.total}`], ['Overall', size]]} />
         <div className="blk list">

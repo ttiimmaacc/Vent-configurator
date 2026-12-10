@@ -1,6 +1,8 @@
 import type { Design } from './types';
 import { RULES, r1 } from './design';
 import { speciesOf } from './params';
+import { buildJigs } from './jigs';
+import type { Jig } from './jigs';
 
 export interface Step {
   text: string;
@@ -21,6 +23,7 @@ export interface Instructions {
   assembly: InstructionSet;
   hardware: HardwareRow[];
   tools: string[];
+  jigs: Jig[];
 }
 
 const mm = (n: number) => `${r1(n)} mm`;
@@ -58,6 +61,7 @@ export function buildInstructions(d: Design): Instructions {
       text: `Rout each housing ${mm(L.thickness)} wide, ${mm(L.width)} long and ${mm(p.housingDepth)} deep, tilted ${L.angle}° from square across the edge so the front end sits lower than the back end. Centre it in the ${mm(G.t)} thickness. It stops ${mm((G.t - L.depthProj) / 2)} short of each face.`,
       ref: 'Housing jig',
     });
+    tools.add(`Housing jig (shop-made) and ø${r1(p.jigBushDiameter)} mm guide bush`);
     if (d.stations[1])
       m.push({
         text: `Mullions (${code('divider')}): rout the same housings on both edges, measured from the ${d.stations[1].from}. Mirror the tilt so the louvres run in line across the mullion.`,
@@ -82,7 +86,7 @@ export function buildInstructions(d: Design): Instructions {
   } else if (d.slot) {
     const S = d.slot;
     tools.add('Router with straight cutter');
-    tools.add('Slot template and guide bush');
+    tools.add(`Slot template (shop-made) and ø${r1(p.jigBushDiameter)} mm guide bush`);
     const panel = d.parts.find((x) => x.type === 'panel')!;
     if (panel.stock.length > 1)
       m.push({
@@ -157,5 +161,6 @@ export function buildInstructions(d: Design): Instructions {
     },
     hardware,
     tools: Array.from(tools),
+    jigs: buildJigs(d),
   };
 }

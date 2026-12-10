@@ -226,6 +226,70 @@ export function InstructionsPanel({ d }: { d: Design }) {
           </p>
         </section>
       ))}
+      {ins.jigs.map((j) => (
+        <section key={j.name} className="jig-card">
+          <h2>{j.name}</h2>
+          <p className="muted">{j.purpose}</p>
+          <div className="drawings-panel jig-drawings">
+            {j.drawings.map((dr) => (
+              <figure key={dr.key} className="drawing-card">
+                <figcaption>
+                  <strong>{dr.title}</strong>
+                  <span>{dr.subtitle}</span>
+                </figcaption>
+                <DrawingSvg drawing={dr} width={dr.key === 'jig-section' ? 380 : 460} height={dr.key === 'jig-section' ? 260 : 340} maxHeight="50vh" />
+              </figure>
+            ))}
+          </div>
+          <dl className="jig-specs">
+            {j.specs.map(([k, v]) => (
+              <div key={k}>
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <h3>Jig cut list</h3>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Part</th>
+                  <th className="n">Qty</th>
+                  <th className="n">Length</th>
+                  <th className="n">Width</th>
+                  <th className="n">Thick</th>
+                  <th>Material</th>
+                  <th>Note</th>
+                </tr>
+              </thead>
+              <tbody>
+                {j.parts.map((r) => (
+                  <tr key={r.code}>
+                    <td>
+                      <b>{r.code}</b>
+                    </td>
+                    <td>{r.name}</td>
+                    <td className="n">{r.qty}</td>
+                    <td className="n">{r1(r.l)}</td>
+                    <td className="n">{r1(r.w)}</td>
+                    <td className="n">{r1(r.t)}</td>
+                    <td>{r.material}</td>
+                    <td className="muted">{r.note}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <h3>Making and using it</h3>
+          <ol className="steps">
+            {j.steps.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ol>
+        </section>
+      ))}
       {d.stations.map((st) => (
         <section key={st.member}>
           <h2>
