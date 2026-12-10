@@ -111,6 +111,7 @@ export function computeDesign(p: Params): Design {
   if (p.sections !== sections) err('R01', 'Number of sections must be a whole number.', ['sections'], { label: `Use ${sections} section${sections > 1 ? 's' : ''}`, patch: { sections } });
 
   const louvred = p.construction === 'louvred';
+  const stepped = louvred && p.louvreJoint === 'stepped';
   const flush = p.mounting === 'flush';
   const T = p.thickness;
 
@@ -202,7 +203,7 @@ export function computeDesign(p: Params): Design {
       if (rebate.depth > T - Tg && p.surroundWidth - rebate.width - p.ledgeWidth < RULES.MIN_WALL)
         err('R09', 'The locating rebate and the insert ledge would meet inside the surround. Reduce the rebate depth, the overlap or the ledge width.', ['rebateDepth', 'ledgeWidth', 'overlap', 'insertThickness'], setTo('rebateDepth', floorHalf(T - Tg)));
     } else {
-      const hd = louvred ? p.housingDepth : 0;
+      const hd = louvred ? (p.louvreJoint === 'stepped' ? p.stepWidth : p.housingDepth) : 0;
       if (rebate.width > sw - hd - RULES.MIN_WALL || rebate.width > rw - RULES.MIN_WALL)
         err('R09', `The locating rebate (${r1(rebate.width)} mm) is too wide for the frame. Reduce the overlap or widen the stiles and rails.`, ['overlap', 'fitClearance', 'stileWidth', 'railWidth'], widenFrame(rebate.width, hd));
     }
@@ -213,8 +214,8 @@ export function computeDesign(p: Params): Design {
   if (louvred) {
     const t = p.louvreThickness;
     const a = rad(p.louvreAngle);
-    const room = Tg - 2 * p.faceSetback;
-    const w = p.louvreWidthMode === 'auto' ? floorHalf((room - t * Math.sin(a)) / Math.cos(a)) : p.louvreWidth;
+    const room = stepped ? Tg : Tg - 2 * p.faceSetback;
+    const w = stepped ? Tg : p.louvreWidthMode === 'auto' ? floorHalf((room - t * Math.sin(a)) / Math.cos(a)) : p.louvreWidth;
     const depthProj = w * Math.cos(a) + t * Math.sin(a);
     const heightProj = w * Math.sin(a) + t * Math.cos(a);
     if (w < t) err('R04', `There is not enough thickness for a louvre at this angle (width works out to ${r1(w)} mm). Increase the thickness or reduce the louvre thickness.`, [flush ? 'insertThickness' : 'thickness', 'louvreThickness', 'louvreAngle', 'faceSetback']);
@@ -233,17 +234,31 @@ export function computeDesign(p: Params): Design {
       err('R05', `Louvres are too close: the gap between them is ${r1(throat)} mm. Use fewer louvres, a wider spacing or thinner louvres.`, [p.louvreCountMode === 'auto' ? 'louvrePitch' : 'louvreCount', 'louvreThickness', 'louvreAngle'], spacingFix(span, t, a));
     else if (n > 1 && throat < 3) warn('R05', `The gap between louvres is only ${r1(throat)} mm.`, [p.louvreCountMode === 'auto' ? 'louvrePitch' : 'louvreCount', 'louvreThickness']);
 
-    if (p.housingDepth > sw - RULES.MIN_WALL)
+    if (stepped) {
+      if (p.louvreAngle !== 0)
+        err('R16', 'The stepped joint is for flat louvres. Set the louvre angle to 0°, or use housed louvres for angled ones.', ['louvreAngle', 'louvreJoint'], { label: 'Set the louvre angle to 0°', patch: { louvreAngle: 0 } });
+      if (p.joinery !== 'dowel')
+        err('R16', 'With the stepped joint the frame corners are dowelled, so the rails can carry the same step tongue as the louvres.', ['joinery', 'louvreJoint'], { label: 'Use dowelled frame joints', patch: { joinery: 'dowel' } });
+      if (p.stepWidth > sw - RULES.MIN_WALL)
+        err('R16', `The step must leave ${RULES.MIN_WALL} mm of stile at full thickness: at most ${r1(sw - RULES.MIN_WALL)} mm wide.`, ['stepWidth', 'stileWidth'], setTo('stepWidth', floorHalf(sw - RULES.MIN_WALL)));
+      if (p.stepDepth > Tg - RULES.MIN_LEDGE_THICKNESS - RULES.MIN_WALL)
+        err('R16', `The step must leave at least ${RULES.MIN_LEDGE_THICKNESS + RULES.MIN_WALL} mm of the ${r1(Tg)} mm thickness: at most ${r1(Tg - RULES.MIN_LEDGE_THICKNESS - RULES.MIN_WALL)} mm deep.`, ['stepDepth', flush ? 'insertThickness' : 'thickness'], setTo('stepDepth', floorHalf(Tg - RULES.MIN_LEDGE_THICKNESS - RULES.MIN_WALL)));
+      if (p.stepDepth < RULES.MIN_LEDGE_THICKNESS)
+        err('R16', `A tongue under ${RULES.MIN_LEDGE_THICKNESS} mm thick is too fragile.`, ['stepDepth'], setTo('stepDepth', RULES.MIN_LEDGE_THICKNESS));
+      if (!stacked && dw < 2 * p.stepWidth + RULES.MIN_WALL)
+        err('R16', `Mullions are stepped on both edges and need to be at least ${r1(2 * p.stepWidth + RULES.MIN_WALL)} mm wide.`, ['dividerWidth', 'stepWidth'], setTo('dividerWidth', Math.ceil(2 * p.stepWidth + RULES.MIN_WALL)));
+    } else if (p.housingDepth > sw - RULES.MIN_WALL)
       err('R06', `Housing depth must leave ${RULES.MIN_WALL} mm of stile: at most ${r1(sw - RULES.MIN_WALL)} mm.`, ['housingDepth', 'stileWidth'], setTo('housingDepth', floorHalf(sw - RULES.MIN_WALL)));
-    if (!stacked && dw < 2 * p.housingDepth + RULES.MIN_WALL)
+    if (!stepped && !stacked && dw < 2 * p.housingDepth + RULES.MIN_WALL)
       err('R06', `Mullions are housed from both sides and need to be at least ${r1(2 * p.housingDepth + RULES.MIN_WALL)} mm wide.`, ['dividerWidth', 'housingDepth'], setTo('dividerWidth', Math.ceil(2 * p.housingDepth + RULES.MIN_WALL)));
     if (p.joinery === 'mitre' && sw !== rw) err('R07', 'Mitred corners need stiles and rails of the same width.', ['stileWidth', 'railWidth', 'joinery'], setTo('railWidth', sw, `Match rail width to the stiles (${sw} mm)`));
     if (p.joinery === 'stub-tenon' && p.tenonLength > sw - RULES.MIN_WALL)
       err('R08', `Tenon length must leave ${RULES.MIN_WALL} mm of stile: at most ${r1(sw - RULES.MIN_WALL)} mm.`, ['tenonLength', 'stileWidth'], setTo('tenonLength', Math.floor(sw - RULES.MIN_WALL)));
-    if (p.joinery !== 'stub-tenon' && p.dowelDiameter > Tg - RULES.MIN_WALL)
-      err('R08', `A ${p.dowelDiameter} mm dowel is too large for ${r1(Tg)} mm thick parts.`, ['dowelDiameter', flush ? 'insertThickness' : 'thickness'], setTo('dowelDiameter', Math.floor(Tg - RULES.MIN_WALL)));
+    const dowelRoom = stepped ? Tg - p.stepDepth : Tg;
+    if (p.joinery !== 'stub-tenon' && p.dowelDiameter > dowelRoom - RULES.MIN_WALL)
+      err('R08', stepped ? `A ${p.dowelDiameter} mm dowel is too large for the ${r1(dowelRoom)} mm of full thickness beside the step.` : `A ${p.dowelDiameter} mm dowel is too large for ${r1(Tg)} mm thick parts.`, ['dowelDiameter', flush ? 'insertThickness' : 'thickness', ...(stepped ? (['stepDepth'] as (keyof Params)[]) : [])], setTo('dowelDiameter', Math.floor(dowelRoom - RULES.MIN_WALL)));
 
-    const length = cellW + 2 * (p.housingDepth - RULES.LOUVRE_END_FLOAT);
+    const length = cellW + 2 * ((stepped ? p.stepWidth : p.housingDepth) - RULES.LOUVRE_END_FLOAT);
     if (cellW > 50 * t)
       warn('R12', `Louvres span ${r1(cellW)} mm, more than 50× their thickness. As a rule of thumb, check they are stiff enough or split the vent into side-by-side sections.`, ['louvreThickness', 'sections', 'sectionDirection']);
 
@@ -276,7 +291,7 @@ export function computeDesign(p: Params): Design {
 
   // Shop-made jig. Warnings only: the jig never blocks the vent design.
   const up5 = (x: number) => Math.ceil(x / 5) * 5;
-  if (louvre) {
+  if (louvre && !stepped) {
     const L = louvre;
     const c = p.jigCutterDiameter;
     const off = p.jigBushDiameter - c;
@@ -344,7 +359,19 @@ export function computeDesign(p: Params): Design {
     : [{ from: gz0, to: gz1, inset: 0 }];
   const cy0 = -clearH / 2;
   const cy1 = clearH / 2;
-  const hd = louvred ? p.housingDepth : 0;
+  const hd = louvred && !stepped ? p.housingDepth : 0;
+  // Stepped joint: sW into the member width, sD into the thickness. `kept` is the z range left on the stepped
+  // edge of a stile or mullion; `tongue` is the z range of the tongue on each louvre and rail end that fills it.
+  const sW = stepped ? p.stepWidth : 0;
+  const sD = stepped ? p.stepDepth : 0;
+  const backStep = p.stepFace !== 'front';
+  const kept: [number, number] = backStep ? [gz0 + sD, gz1] : [gz0, gz1 - sD];
+  const tongue: [number, number] = backStep ? [gz0, gz0 + sD] : [gz1 - sD, gz1];
+  const clip = (r: [number, number], l: { from: number; to: number }): [number, number] | null => {
+    const a = Math.max(r[0], l.from);
+    const b = Math.min(r[1], l.to);
+    return b - a > 1e-6 ? [a, b] : null;
+  };
   const mitre = louvred && p.joinery === 'mitre';
   const tenon = louvred && p.joinery === 'stub-tenon' ? p.tenonLength : 0;
   const gcz = (gz0 + gz1) / 2;
@@ -360,7 +387,18 @@ export function computeDesign(p: Params): Design {
       const xo = (side * Gw) / 2;
       const xi = side * (Gw / 2 - sw);
       const xh = side * (Gw / 2 - sw + hd); // bottom of the housings
-      const prisms: Prism[] = layers.map((l) => {
+      const xs = side * (Gw / 2 - sw + sW); // shoulder of the step
+      const prisms: Prism[] = stepped
+        ? layers.flatMap((l) => {
+            const xoL = side * (Gw / 2 - l.inset);
+            const yb = -Gh / 2 + l.inset;
+            const yt = Gh / 2 - l.inset;
+            const out: Prism[] = [{ axis: 'z', outline: rect(Math.min(xoL, xs), yb, Math.max(xoL, xs), yt), from: l.from, to: l.to }];
+            const k = clip(kept, l);
+            if (k) out.push({ axis: 'z', outline: rect(Math.min(xs, xi), yb, Math.max(xs, xi), yt), from: k[0], to: k[1] });
+            return out;
+          })
+        : layers.map((l) => {
         const xoL = side * (Gw / 2 - l.inset);
         const yb = -Gh / 2 + l.inset;
         const yt = Gh / 2 - l.inset;
@@ -369,13 +407,14 @@ export function computeDesign(p: Params): Design {
           : [[xoL, yb], [xi, yb], [xi, cy0], [xh, cy0], [xh, cy1], [xi, cy1], [xi, yt], [xoL, yt]];
         return { axis: 'z', outline, from: l.from, to: l.to };
       });
-      prisms.push({
-        axis: 'x',
-        outline: [[cy0, gz0], [cy1, gz0], [cy1, gz1], [cy0, gz1]],
-        holes: holesFor(stacked ? allCells : [side < 0 ? 0 : sections - 1]),
-        from: Math.min(xi, xh),
-        to: Math.max(xi, xh),
-      });
+      if (!stepped)
+        prisms.push({
+          axis: 'x',
+          outline: [[cy0, gz0], [cy1, gz0], [cy1, gz1], [cy0, gz1]],
+          holes: holesFor(stacked ? allCells : [side < 0 ? 0 : sections - 1]),
+          from: Math.min(xi, xh),
+          to: Math.max(xi, xh),
+        });
       const front: Pt[] = mitre
         ? [[xo, -Gh / 2], [xi, cy0], [xi, cy1], [xo, Gh / 2]]
         : rect(Math.min(xo, xi), -Gh / 2, Math.max(xo, xi), Gh / 2);
@@ -387,7 +426,7 @@ export function computeDesign(p: Params): Design {
         length: Gh,
         width: sw,
         thickness: Tg,
-        note: mitre ? 'Mitre both ends at 45°, length is long point' : '',
+        note: mitre ? 'Mitre both ends at 45°, length is long point' : stepped ? `Step ${r1(sW)} × ${r1(sD)} along the inner ${backStep ? 'back' : 'front'} edge` : '',
         prisms,
         front: [{ outline: front }],
         explode: [side + zOut[0], 0, zOut[2]],
@@ -405,12 +444,21 @@ export function computeDesign(p: Params): Design {
           : rect(-clearW / 2, Math.min(yo, yi), clearW / 2, Math.max(yo, yi));
         return { axis: 'z', outline, from: l.from, to: l.to };
       });
+      if (stepped)
+        for (const l of layers) {
+          const tz = clip(tongue, l);
+          if (!tz) continue;
+          const yo = side * (Gh / 2 - l.inset);
+          const yi = side * (Gh / 2 - rw);
+          for (const e of [-1, 1])
+            prisms.push({ axis: 'z', outline: rect(Math.min(e * clearW / 2, e * (clearW / 2 + sW)), Math.min(yo, yi), Math.max(e * clearW / 2, e * (clearW / 2 + sW)), Math.max(yo, yi)), from: tz[0], to: tz[1] });
+        }
       const yo = (side * Gh) / 2;
       const yi = side * (Gh / 2 - rw);
       const front: Pt[] = mitre
         ? [[-Gw / 2, yo], [Gw / 2, yo], [Gw / 2 - sw, yi], [-Gw / 2 + sw, yi]]
         : rect(-clearW / 2, Math.min(yo, yi), clearW / 2, Math.max(yo, yi));
-      const length = mitre ? Gw : clearW + 2 * tenon;
+      const length = mitre ? Gw : clearW + 2 * tenon + 2 * sW;
       parts.push({
         id: side > 0 ? 'RL-T' : 'RL-B',
         code: '',
@@ -419,7 +467,7 @@ export function computeDesign(p: Params): Design {
         length,
         width: rw,
         thickness: Tg,
-        note: mitre ? 'Mitre both ends at 45°, length is long point' : tenon ? `Includes a ${tenon} mm tenon each end` : '',
+        note: mitre ? 'Mitre both ends at 45°, length is long point' : tenon ? `Includes a ${tenon} mm tenon each end` : stepped ? `Notch both ends ${r1(sW)} long, leaving a ${r1(sD)} mm ${backStep ? 'back' : 'front'} tongue` : '',
         prisms,
         front: [{ outline: front }],
         explode: [0, side, zOut[2]],
@@ -433,19 +481,22 @@ export function computeDesign(p: Params): Design {
       if (stacked) {
         const y0 = cells[i - 1].y1;
         const outline = rect(-clearW / 2, y0, clearW / 2, y0 + dw);
+        const tongues: Prism[] = stepped
+          ? [-1, 1].map((e) => ({ axis: 'z' as const, outline: rect(Math.min(e * clearW / 2, e * (clearW / 2 + sW)), y0, Math.max(e * clearW / 2, e * (clearW / 2 + sW)), y0 + dw), from: tongue[0], to: tongue[1] }))
+          : [];
         parts.push({
           id: `DIV-${i}`,
           code: '',
           type: 'divider',
           name: 'Mid rail',
-          length: clearW + 2 * tenon,
+          length: clearW + 2 * tenon + 2 * sW,
           width: dw,
           thickness: Tg,
-          note: tenon ? `Includes a ${tenon} mm tenon each end` : '',
-          prisms: [{ axis: 'z', outline, from: gz0, to: gz1 }],
+          note: tenon ? `Includes a ${tenon} mm tenon each end` : stepped ? `Notch both ends ${r1(sW)} long, leaving a ${r1(sD)} mm ${backStep ? 'back' : 'front'} tongue` : '',
+          prisms: [{ axis: 'z', outline, from: gz0, to: gz1 }, ...tongues],
           front: [{ outline }],
           explode: [0, frac * 0.4, zOut[2]],
-          stock: [{ length: clearW + 2 * tenon, ripWidth: dw }],
+          stock: [{ length: clearW + 2 * tenon + 2 * sW, ripWidth: dw }],
         });
       } else {
         const x0 = cells[i - 1].x1;
@@ -458,12 +509,20 @@ export function computeDesign(p: Params): Design {
           length: clearH + 2 * tenon,
           width: dw,
           thickness: Tg,
-          note: tenon ? `Includes a ${tenon} mm tenon each end. Housed on both edges` : 'Housed on both edges',
-          prisms: [
-            { axis: 'z', outline: rect(x0 + hd, cy0, x0 + dw - hd, cy1), from: gz0, to: gz1 },
-            { axis: 'x', outline: strip, holes: holesFor([i - 1]), from: x0, to: x0 + hd },
-            { axis: 'x', outline: strip, holes: holesFor([i]), from: x0 + dw - hd, to: x0 + dw },
-          ],
+          note: stepped
+            ? `Step ${r1(sW)} × ${r1(sD)} along both ${backStep ? 'back' : 'front'} edges`
+            : tenon ? `Includes a ${tenon} mm tenon each end. Housed on both edges` : 'Housed on both edges',
+          prisms: stepped
+            ? [
+                { axis: 'z', outline: rect(x0 + sW, cy0, x0 + dw - sW, cy1), from: gz0, to: gz1 },
+                { axis: 'z', outline: rect(x0, cy0, x0 + sW, cy1), from: kept[0], to: kept[1] },
+                { axis: 'z', outline: rect(x0 + dw - sW, cy0, x0 + dw, cy1), from: kept[0], to: kept[1] },
+              ]
+            : [
+                { axis: 'z', outline: rect(x0 + hd, cy0, x0 + dw - hd, cy1), from: gz0, to: gz1 },
+                { axis: 'x', outline: strip, holes: holesFor([i - 1]), from: x0, to: x0 + hd },
+                { axis: 'x', outline: strip, holes: holesFor([i]), from: x0 + dw - hd, to: x0 + dw },
+              ],
           front: [{ outline: rect(x0, cy0, x0 + dw, cy1) }],
           explode: [frac * 0.4, 0, zOut[2]],
           stock: [{ length: clearH + 2 * tenon, ripWidth: dw }],
@@ -474,9 +533,11 @@ export function computeDesign(p: Params): Design {
     // Louvres. Ripped on edge when the louvre width fits inside the board thickness.
     const onEdge = L.width <= p.stockThickness;
     const ripWidth = onEdge ? L.thickness + RULES.LOUVRE_RIP_ALLOWANCE : L.width;
-    const stockNote = onEdge
-      ? `Rip ${r1(ripWidth)} mm strips off the board edge, then plane to ${r1(L.width)} × ${r1(L.thickness)} mm`
-      : `Rip to ${r1(L.width)} mm wide, then resaw and plane to ${r1(L.thickness)} mm thick`;
+    const stockNote =
+      (onEdge
+        ? `Rip ${r1(ripWidth)} mm strips off the board edge, then plane to ${r1(L.width)} × ${r1(L.thickness)} mm`
+        : `Rip to ${r1(L.width)} mm wide, then resaw and plane to ${r1(L.thickness)} mm thick`) +
+      (stepped ? `. Notch both ends ${r1(sW - RULES.LOUVRE_END_FLOAT)} long, leaving a ${r1(sD)} mm ${backStep ? 'back' : 'front'} tongue` : '');
     const a = rad(L.angle);
     for (const c of cells) {
       const cxFrac = clearW > 0 ? ((c.x0 + c.x1) / 2 / (clearW / 2)) * 0.6 : 0;
@@ -491,17 +552,32 @@ export function computeDesign(p: Params): Design {
           width: L.width,
           thickness: L.thickness,
           note: stockNote,
-          prisms: [
-            {
-              axis: 'x',
-              outline: louvreSection(cy, gcz, L.width, L.thickness, L.angle),
-              from: c.x0 - hd + RULES.LOUVRE_END_FLOAT,
-              to: c.x1 + hd - RULES.LOUVRE_END_FLOAT,
-            },
-          ],
+          prisms: stepped
+            ? [
+                { axis: 'x', outline: louvreSection(cy, gcz, L.width, L.thickness, L.angle), from: c.x0, to: c.x1 },
+                ...[
+                  [c.x0 - sW + RULES.LOUVRE_END_FLOAT, c.x0],
+                  [c.x1, c.x1 + sW - RULES.LOUVRE_END_FLOAT],
+                ].map(([from, to]) => ({
+                  axis: 'x' as const,
+                  outline: [[cy - L.thickness / 2, tongue[0]], [cy + L.thickness / 2, tongue[0]], [cy + L.thickness / 2, tongue[1]], [cy - L.thickness / 2, tongue[1]]] as Pt[],
+                  from,
+                  to,
+                })),
+              ]
+            : [
+                {
+                  axis: 'x',
+                  outline: louvreSection(cy, gcz, L.width, L.thickness, L.angle),
+                  from: c.x0 - hd + RULES.LOUVRE_END_FLOAT,
+                  to: c.x1 + hd - RULES.LOUVRE_END_FLOAT,
+                },
+              ],
           front: [
             {
-              outline: rect(c.x0, cy - L.heightProj / 2, c.x1, cy + L.heightProj / 2),
+              outline: stepped && !backStep
+                ? rect(c.x0 - sW + RULES.LOUVRE_END_FLOAT, cy - L.heightProj / 2, c.x1 + sW - RULES.LOUVRE_END_FLOAT, cy + L.heightProj / 2)
+                : rect(c.x0, cy - L.heightProj / 2, c.x1, cy + L.heightProj / 2),
               lines: [[[c.x0, edgeY], [c.x1, edgeY]]],
             },
           ],

@@ -24,6 +24,10 @@ export const DEFAULT_PARAMS: Params = {
   dowelDiameter: 6,
 
   louvreThickness: 5,
+  louvreJoint: 'housed',
+  stepWidth: 5,
+  stepDepth: 5,
+  stepFace: 'back',
   louvreAngle: 45,
   louvreWidthMode: 'auto',
   louvreWidth: 18,
@@ -120,6 +124,8 @@ const louvred: When = (p) => p.construction === 'louvred';
 const slotted: When = (p) => p.construction === 'slotted';
 const flush: When = (p) => p.mounting === 'flush';
 const multi: When = (p) => p.sections > 1;
+const stepped: When = (p) => p.louvreJoint === 'stepped';
+const housed: When = (p) => p.louvreJoint !== 'stepped';
 
 export const FIELD_GROUPS: FieldGroup[] = [
   {
@@ -189,16 +195,33 @@ export const FIELD_GROUPS: FieldGroup[] = [
     title: 'Louvres',
     when: louvred,
     fields: [
-      { kind: 'number', key: 'louvreThickness', label: 'Louvre thickness', min: 3, max: 12, step: 0.5, unit: 'mm' },
-      { kind: 'number', key: 'louvreAngle', label: 'Louvre angle', min: 0, max: 70, step: 1, unit: '°', hint: 'Tilt from horizontal. The front edge sits lower than the back edge.' },
       {
-        kind: 'select', key: 'louvreWidthMode', label: 'Louvre width',
+        kind: 'select', key: 'louvreJoint', label: 'Louvre joint',
+        options: [
+          { value: 'housed', label: 'Housed in routed slots' },
+          { value: 'stepped', label: 'Stepped, cut on the table saw' },
+        ],
+        hint: 'Stepped: a step along the stile edge and a matching notch on each louvre end. Flat louvres only.',
+      },
+      { kind: 'number', key: 'stepWidth', label: 'Step width, into the stile', min: 2, max: 30, step: 0.5, unit: 'mm', when: stepped },
+      { kind: 'number', key: 'stepDepth', label: 'Step depth, into the thickness', min: 2, max: 30, step: 0.5, unit: 'mm', when: stepped, hint: 'Also the thickness of the tongue left on each louvre end.' },
+      {
+        kind: 'select', key: 'stepFace', label: 'Step on', when: stepped,
+        options: [
+          { value: 'back', label: 'Back face (clean front)' },
+          { value: 'front', label: 'Front face' },
+        ],
+      },
+      { kind: 'number', key: 'louvreThickness', label: 'Louvre thickness', min: 3, max: 12, step: 0.5, unit: 'mm' },
+      { kind: 'number', key: 'louvreAngle', label: 'Louvre angle', min: 0, max: 70, step: 1, unit: '°', when: housed, hint: 'Tilt from horizontal. The front edge sits lower than the back edge.' },
+      {
+        kind: 'select', key: 'louvreWidthMode', label: 'Louvre width', when: housed,
         options: [
           { value: 'auto', label: 'Auto: fill the thickness' },
           { value: 'manual', label: 'Set manually' },
         ],
       },
-      { kind: 'number', key: 'louvreWidth', label: 'Louvre width', min: 6, max: 60, step: 0.5, unit: 'mm', when: (p) => p.louvreWidthMode === 'manual' },
+      { kind: 'number', key: 'louvreWidth', label: 'Louvre width', min: 6, max: 60, step: 0.5, unit: 'mm', when: (p) => housed(p) && p.louvreWidthMode === 'manual' },
       {
         kind: 'select', key: 'louvreCountMode', label: 'Quantity',
         options: [
@@ -208,8 +231,8 @@ export const FIELD_GROUPS: FieldGroup[] = [
       },
       { kind: 'number', key: 'louvrePitch', label: 'Target spacing, centre to centre', min: 5, max: 80, step: 0.5, unit: 'mm', when: (p) => p.louvreCountMode === 'auto' },
       { kind: 'number', key: 'louvreCount', label: 'Louvres per section', min: 1, max: 80, step: 1, unit: '', when: (p) => p.louvreCountMode === 'manual' },
-      { kind: 'number', key: 'housingDepth', label: 'Housing depth in stile', min: 2, max: 15, step: 0.5, unit: 'mm' },
-      { kind: 'number', key: 'faceSetback', label: 'Setback from each face', min: 0.5, max: 10, step: 0.5, unit: 'mm', hint: 'Keeps the housings blind: timber left between the housing and each face.' },
+      { kind: 'number', key: 'housingDepth', label: 'Housing depth in stile', min: 2, max: 15, step: 0.5, unit: 'mm', when: housed },
+      { kind: 'number', key: 'faceSetback', label: 'Setback from each face', min: 0.5, max: 10, step: 0.5, unit: 'mm', when: housed, hint: 'Keeps the housings blind: timber left between the housing and each face.' },
       { kind: 'number', key: 'endClearance', label: 'Clearance to rails', min: 0, max: 10, step: 0.5, unit: 'mm' },
     ],
   },
@@ -261,11 +284,12 @@ export const FIELD_GROUPS: FieldGroup[] = [
   },
   {
     title: 'Jig',
+    when: (p) => !(louvred(p) && stepped(p)),
     fields: [
       { kind: 'number', key: 'jigBushDiameter', label: 'Guide bush outside ø', min: 4, max: 40, step: 0.1, unit: 'mm', hint: 'The bush that runs in the template slot. Changes the jig only, not the vent.' },
-      { kind: 'number', key: 'jigCutterDiameter', label: 'Housing cutter ø', min: 2, max: 20, step: 0.5, unit: 'mm', when: louvred },
+      { kind: 'number', key: 'jigCutterDiameter', label: 'Housing cutter ø', min: 2, max: 20, step: 0.5, unit: 'mm', when: (p) => louvred(p) && housed(p) },
       { kind: 'number', key: 'jigSheetThickness', label: 'Jig sheet thickness', min: 6, max: 25, step: 0.5, unit: 'mm', hint: 'MDF or birch ply for the template plate and fences.' },
-      { kind: 'number', key: 'jigPlateLength', label: 'Template plate length', min: 80, max: 600, step: 5, unit: 'mm', when: louvred },
+      { kind: 'number', key: 'jigPlateLength', label: 'Template plate length', min: 80, max: 600, step: 5, unit: 'mm', when: (p) => louvred(p) && housed(p) },
       { kind: 'number', key: 'jigPlateWidth', label: 'Template plate width', min: 60, max: 400, step: 5, unit: 'mm' },
     ],
   },

@@ -296,7 +296,7 @@ export function InstructionsPanel({ d }: { d: Design }) {
             {st.member} stations
           </h2>
           <p className="muted">
-            Centre of each {d.louvre ? 'housing' : 'slot'}, in mm from the {st.from}.
+            Centre of each {d.louvre ? (d.params.louvreJoint === 'stepped' ? 'louvre' : 'housing') : 'slot'}, in mm from the {st.from}.
           </p>
           <p className="stations mono">{st.values.join(' · ')}</p>
         </section>

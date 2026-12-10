@@ -20,6 +20,18 @@ function grid(): Params[] {
                   construction, mounting, sections, sectionDirection, openingWidth, openingHeight, louvreAngle, locatingRebate,
                   joinery: sections === 3 ? 'stub-tenon' : louvreAngle === 60 ? 'mitre' : 'dowel',
                 });
+  // Stepped (table-saw) joint: flat louvres, dowelled corners, step on either face.
+  for (const mounting of ['surface', 'flush'] as const)
+    for (const sections of [1, 2, 3])
+      for (const sectionDirection of ['stacked', 'side'] as const)
+        for (const [openingWidth, openingHeight] of [[150, 300], [400, 120], [250, 250], [314, 107]])
+          for (const locatingRebate of [false, true])
+            for (const stepFace of ['back', 'front'] as const)
+              out.push({
+                ...DEFAULT_PARAMS,
+                construction: 'louvred', louvreJoint: 'stepped', louvreAngle: 0, joinery: 'dowel', louvreThickness: 8, dowelDiameter: 4,
+                mounting, sections, sectionDirection, openingWidth, openingHeight, locatingRebate, stepFace,
+              });
   return out;
 }
 
@@ -70,18 +82,23 @@ describe('invariants across the configuration grid', () => {
     for (const d of valid) {
       if (!d.louvre) continue;
       const p = d.params;
+      const stepped = p.louvreJoint === 'stepped';
+      const setback = stepped ? 0 : p.faceSetback;
+      const reach = stepped ? p.stepWidth : p.housingDepth;
       for (const part of d.parts.filter((x) => x.type === 'louvre')) {
         const cell = d.cells[Number(part.id.split('-')[1]) - 1];
-        const pr = part.prisms[0];
-        for (const [y, z] of pr.outline) {
-          expect(y).toBeGreaterThanOrEqual(cell.y0 + p.endClearance - 1e-6);
-          expect(y).toBeLessThanOrEqual(cell.y1 - p.endClearance + 1e-6);
-          expect(z).toBeGreaterThanOrEqual(d.grille.z0 + p.faceSetback - 1e-6);
-          expect(z).toBeLessThanOrEqual(d.grille.z1 - p.faceSetback + 1e-6);
-        }
-        // Ends sit inside the housings with the stated float.
-        expect(pr.from).toBeCloseTo(cell.x0 - p.housingDepth + RULES.LOUVRE_END_FLOAT, 6);
-        expect(pr.to - pr.from).toBeCloseTo(part.length, 6);
+        for (const pr of part.prisms)
+          for (const [y, z] of pr.outline) {
+            expect(y).toBeGreaterThanOrEqual(cell.y0 + p.endClearance - 1e-6);
+            expect(y).toBeLessThanOrEqual(cell.y1 - p.endClearance + 1e-6);
+            expect(z).toBeGreaterThanOrEqual(d.grille.z0 + setback - 1e-6);
+            expect(z).toBeLessThanOrEqual(d.grille.z1 - setback + 1e-6);
+          }
+        // Ends reach into the housings or the step with the stated float.
+        const from = Math.min(...part.prisms.map((x) => x.from));
+        const to = Math.max(...part.prisms.map((x) => x.to));
+        expect(from).toBeCloseTo(cell.x0 - reach + RULES.LOUVRE_END_FLOAT, 6);
+        expect(to - from).toBeCloseTo(part.length, 6);
       }
       if (d.louvre.perCell > 1) expect(d.louvre.throat).toBeGreaterThanOrEqual(RULES.MIN_THROAT);
     }
@@ -395,6 +412,68 @@ describe('jigs', () => {
         const fixed = computeDesign({ ...p, ...i.fix!.patch });
         expect(fixed.issues.some((x) => x.message === i.message), i.message).toBe(false);
       }
+    }
+  });
+});
+
+describe('stepped louvre joint', () => {
+  const base = BUILT_IN_PRESETS.find((x) => x.name === 'Flat Slat Stepped')!.params;
+  const d = computeDesign(base);
+
+  it('keeps the dowelled dimensions and switches only the joint', () => {
+    const housed = computeDesign(BUILT_IN_PRESETS.find((x) => x.name === 'Flat Slat Dowelled')!.params);
+    expect(errors(d)).toEqual([]);
+    expect(d.overall).toEqual(housed.overall);
+    expect(d.overall).toEqual({ w: 350, h: 143, t: 18 });
+    expect(d.louvre!.total).toBe(housed.louvre!.total);
+    expect(d.louvre!.width).toBe(18); // full thickness, planed flush after glue-up
+  });
+
+  it('cuts the step and tongues so they fill each other exactly', () => {
+    const p = d.params;
+    const G = d.grille;
+    const stile = d.parts.find((x) => x.id === 'STL-L')!;
+    // The stile keeps the front 13 mm on its 5 mm stepped strip.
+    const width = (pr: { outline: [number, number][] }) => Math.max(...pr.outline.map(([x]) => x)) - Math.min(...pr.outline.map(([x]) => x));
+    const strip = stile.prisms.filter((x) => Math.abs(width(x) - p.stepWidth) < 1e-6);
+    expect(strip.length).toBeGreaterThan(0);
+    expect(Math.min(...strip.map((x) => x.from))).toBeCloseTo(G.z0 + p.stepDepth, 6);
+    expect(Math.max(...strip.map((x) => x.to))).toBeCloseTo(G.z1, 6);
+    // Each louvre has a back tongue 5 mm thick, reaching the step shoulder less the end float.
+    for (const lv of d.parts.filter((x) => x.type === 'louvre')) {
+      const tongues = lv.prisms.slice(1);
+      expect(tongues).toHaveLength(2);
+      for (const t of tongues) {
+        const zs = t.outline.map(([, z]) => z);
+        expect(Math.min(...zs)).toBeCloseTo(G.z0, 6);
+        expect(Math.max(...zs)).toBeCloseTo(G.z0 + p.stepDepth, 6);
+        expect(t.to - t.from).toBeCloseTo(p.stepWidth - RULES.LOUVRE_END_FLOAT, 6);
+      }
+    }
+    // Rails carry the same tongue so the step is filled past the corners.
+    const rail = d.parts.find((x) => x.id === 'RL-T')!;
+    expect(rail.length).toBeCloseTo(d.clear.w + 2 * p.stepWidth, 6);
+    expect(d.cutList.find((r) => r.name === 'Louvre')!.length).toBeCloseTo(d.clear.w + 2 * (p.stepWidth - RULES.LOUVRE_END_FLOAT), 1);
+  });
+
+  it('uses spacers instead of the routed housing jig', () => {
+    const ins = buildInstructions(d);
+    expect(ins.jigs.map((j) => j.name)).toEqual(['Spacers']);
+    expect(ins.tools.some((t) => t.includes('Housing jig'))).toBe(false);
+    expect(ins.machining.steps.some((s) => /rout/i.test(s.text))).toBe(false);
+    const spacer = ins.jigs[0].parts.find((x) => x.code === 'S1')!;
+    expect(spacer.t).toBeCloseTo(d.louvre!.throat, 6);
+    expect(spacer.qty).toBe(2 * (d.louvre!.perCell - 1));
+    expect(ins.assembly.steps.some((s) => s.ref === 'Spacers')).toBe(true);
+  });
+
+  it('rejects angled louvres and mitred corners, with fixes', () => {
+    for (const over of [{ louvreAngle: 30 }, { joinery: 'mitre' as const }, { stepWidth: 28 }, { stepDepth: 15 }]) {
+      const p = { ...base, ...over };
+      const bad = computeDesign(p);
+      const e = errors(bad).filter((i) => i.rule === 'R16');
+      expect(e.length, JSON.stringify(over)).toBeGreaterThan(0);
+      for (const i of e) expect(computeDesign({ ...p, ...i.fix!.patch }).issues.some((x) => x.message === i.message)).toBe(false);
     }
   });
 });

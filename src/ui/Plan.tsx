@@ -290,7 +290,7 @@ export function Plan({ d }: { d: Design }) {
         {d.stations.map((st) => (
           <div className="stations" key={st.member}>
             <div className="label">
-              {st.member} stations · centre of each {d.louvre ? 'housing' : 'slot'} from the {st.from}
+              {st.member} stations · centre of each {d.louvre ? (d.params.louvreJoint === 'stepped' ? 'louvre' : 'housing') : 'slot'} from the {st.from}
             </div>
             <div className="svals">{st.values.join(' · ')}</div>
           </div>
@@ -299,7 +299,7 @@ export function Plan({ d }: { d: Design }) {
 
       <Page d={d} section="Jigs" page={5} date={date}>
         <h2 className="title">Jigs</h2>
-        <Meta items={[['Jigs', `${ins.jigs.length}`], ['Used in', `steps ${ins.machining.steps.map((x, i) => (x.ref && ins.jigs.some((j) => j.name === x.ref) ? i + 1 : 0)).filter(Boolean).join(', ')}`], ['Count', count]]} />
+        <Meta items={[['Jigs', `${ins.jigs.length}`], ['Used in', `steps ${[...ins.machining.steps, ...ins.assembly.steps].map((x, i) => (x.ref && ins.jigs.some((j) => j.name === x.ref) ? i + 1 : 0)).filter(Boolean).join(', ')}`], ['Count', count]]} />
         {ins.jigs.map((j) => (
           <div className="jigspec" key={j.name}>
             <div className="jighead">

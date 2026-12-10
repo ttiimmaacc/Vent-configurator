@@ -99,8 +99,9 @@ Defined once in `RULES` in `design.ts` and listed in the Instructions tab:
 - Louvre strips are ripped 1 mm over thickness for planing.
 - Glued-up panel blanks get 20 mm extra length and 10 mm extra width.
 - Two dowels per joint when the rail is at least four dowel diameters wide, otherwise one.
+- Louvre joints come two ways. **Housed**: each louvre end sits in a routed housing, cut with the shop-made housing jig. **Stepped**: a table-saw step runs the full length of the stile edge, and each louvre and rail end is notched to a matching tongue, then glued up with loose spacers and planed flush. Stepped needs flat (0°) louvres and dowelled corners, and its tongues stop 0.5 mm short of the step shoulder.
 
-Validation rules R01 to R13 reject or flag designs that break these. Each issue names the inputs behind it and, where there is one unambiguous change, a fix. An invalid design never produces parts and cannot be saved.
+Validation rules R01 to R16 reject or flag designs that break these (R14 and R15 only warn about the jig settings). Each issue names the inputs behind it and, where there is one unambiguous change, a fix. An invalid design never produces parts and cannot be saved.
 
 ## Assumptions to check before cutting
 

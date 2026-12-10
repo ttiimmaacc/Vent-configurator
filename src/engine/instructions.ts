@@ -44,7 +44,33 @@ export function buildInstructions(d: Design): Instructions {
     text: `Dress the ${speciesOf(p.species).name.toLowerCase()} to ${mm(d.overall.t)} thick${flush ? ` for the surround and ${mm(G.t)} for the insert parts` : ''}. Rip and crosscut every part to the cut list, following the stock layout. Keep grain running along the length of each part.`,
   });
 
-  if (louvred && d.louvre) {
+  const stepped = louvred && p.louvreJoint === 'stepped';
+  const face = p.stepFace === 'front' ? 'front' : 'back';
+  const other = face === 'back' ? 'front' : 'back';
+  if (stepped && d.louvre) {
+    const L = d.louvre;
+    const keep = G.t - p.stepDepth;
+    const tongueLen = p.stepWidth - RULES.LOUVRE_END_FLOAT;
+    tools.add('Crosscut sled or mitre gauge with a stop block');
+    tools.add('Dowelling jig');
+    m.push({
+      text: `Louvres (${code('louvre')}): rip ${L.width <= p.stockThickness ? `${mm(L.thickness + RULES.LOUVRE_RIP_ALLOWANCE)} strips off the edge of the board` : `strips ${mm(L.width)} wide`} and plane to ${mm(L.thickness)} × ${mm(L.width)}. Crosscut ${L.total} pieces at ${mm(L.length)} with a stop block so they all match.`,
+    });
+    m.push({
+      text: `Step the stiles (${code('stile')})${d.stations[1] ? ` and both edges of the mullions (${code('divider')})` : ''} on the table saw: a step ${mm(p.stepWidth)} wide and ${mm(p.stepDepth)} deep along the inner ${face} edge, the full length. First pass: ${face} face down, blade ${mm(p.stepDepth)} high, fence set so the cut lands ${mm(p.stepWidth)} in from the inner edge. Second pass: inner edge down, ${other} face against the fence, blade ${mm(p.stepWidth)} high, ${mm(keep)} between the fence and the blade so the waste falls clear on the outside.`,
+    });
+    m.push({
+      text: `Notch both ends of every louvre: clamp the louvres together on edge as one block, ${other} edges down, against the sled or mitre gauge. Set the blade ${mm(keep)} high and a stop so the shoulder lands ${mm(tongueLen)} from the end, then nibble away the waste. That leaves a ${mm(p.stepDepth)} tongue on the ${face} of each end.`,
+    });
+    m.push({
+      text: `Rails (${code('rail')})${d.cells.length > 1 && p.sectionDirection !== 'side' ? ` and mid rails (${code('divider')})` : ''}: notch both ends the same way at the same blade height, with the stop moved to ${mm(p.stepWidth)}. The rail tongues fill the step where it runs past the corners.`,
+    });
+    m.push({
+      text: `Frame joints: drill for ${d.dowels.perJoint} × ø${p.dowelDiameter} mm dowel${d.dowels.perJoint > 1 ? 's' : ''} at each of the ${d.dowels.joints} joints, centred in the ${mm(keep)} of full thickness beside the step. Drill from the ${other} face as the reference.`,
+      ref: 'Dowel jig',
+    });
+    m.push({ text: 'Sand the louvre faces and the inside edges of the frame now. They are hard to reach after glue-up.' });
+  } else if (louvred && d.louvre) {
     const L = d.louvre;
     tools.add('Router with straight cutter');
     const onEdge = L.width <= p.stockThickness;
@@ -115,7 +141,16 @@ export function buildInstructions(d: Design): Instructions {
   }
 
   // Assembly.
-  if (louvred && d.louvre) {
+  if (stepped && d.louvre) {
+    const L = d.louvre;
+    a.push({ text: `Dry fit the frame and one louvre. The louvre tongues should sit in the step with their shoulders against the stile edges and ${mm(RULES.LOUVRE_END_FLOAT)} of end float.` });
+    a.push({ text: `Glue and clamp the frame (rails${d.cells.length > 1 ? ' and dividers' : ''} to stiles). Measure both diagonals: each should read ${mm(Math.hypot(G.w, G.h))}. Let it cure.` });
+    a.push({
+      text: `Lay the frame ${other} face down on a flat bench so the louvres line up with that face. Working from one rail, drop in a ${mm(p.endClearance)} packer, then a louvre with glue on its tongues, then a ${mm(L.throat)} spacer at each end, then the next louvre, and so on. Weight or clamp them down and let the glue cure, then knock out the spacers.`,
+      ref: 'Spacers',
+    });
+    a.push({ text: `Plane or sand the louvres flush with the ${face} face of the frame.` });
+  } else if (louvred && d.louvre) {
     a.push({ text: `Dry fit the whole ${grilleName} without glue. Every louvre should slide home with about ${mm(RULES.LOUVRE_END_FLOAT)} of end float.` });
     a.push({ text: 'Lay one stile on the bench, housings up. Glue the rail and divider joints into it, then stand the louvres in their housings with a small spot of glue in each.' });
     a.push({ text: 'Glue the second stile joints and lower it on, starting the louvres at one end and working along.' });
@@ -123,10 +158,12 @@ export function buildInstructions(d: Design): Instructions {
   } else {
     a.push({ text: 'The panel is one piece, so no frame glue-up is needed.' });
   }
-  if (!flush && d.rebate)
+  if (!flush && d.rebate) {
+    if (stepped) tools.add('Router with rebate cutter (locating rebate only)');
     a.push({
       text: `Rout the locating rebate around the back perimeter, ${mm(d.rebate.width)} wide and ${mm(d.rebate.depth)} deep. The spigot left is ${r1(d.opening.w - 2 * p.fitClearance)} × ${r1(d.opening.h - 2 * p.fitClearance)} mm.`,
     });
+  }
   if (flush && d.surround) {
     a.push({ text: `Glue the four surround mitres and clamp with a band clamp. Diagonals should both read ${mm(Math.hypot(d.overall.w, d.overall.h))}.` });
     a.push({
@@ -151,7 +188,9 @@ export function buildInstructions(d: Design): Instructions {
       title: 'Machining',
       steps: m,
       check: louvred
-        ? `Stiles are a mirrored pair, housings tilt the same way on both, and a test louvre fits a housing snugly.`
+        ? stepped
+        ? `The step is the same on both stiles, every louvre is the same length, and a louvre tongue sits flush in the step.`
+        : `Stiles are a mirrored pair, housings tilt the same way on both, and a test louvre fits a housing snugly.`
         : `Slots are parallel, ${mm(d.slot?.web ?? 0)} apart, and clear of the ${mm(p.railWidth)} top and bottom borders.`,
     },
     assembly: {

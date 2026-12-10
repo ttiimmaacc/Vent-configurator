@@ -7,6 +7,9 @@ export type Joinery = 'dowel' | 'stub-tenon' | 'mitre';
 export type SectionDirection = 'stacked' | 'side';
 export type SizeBy = 'opening' | 'overall';
 export type AutoManual = 'auto' | 'manual';
+/** housed: louvre ends sit in routed housings. stepped: table-saw step on the stile edge, louvre ends notched to match. */
+export type LouvreJoint = 'housed' | 'stepped';
+export type StepFace = 'back' | 'front';
 
 export interface Params {
   construction: Construction;
@@ -31,6 +34,10 @@ export interface Params {
   tenonLength: number;
   dowelDiameter: number;
 
+  louvreJoint: LouvreJoint;
+  stepWidth: number;
+  stepDepth: number;
+  stepFace: StepFace;
   louvreThickness: number;
   louvreAngle: number;
   louvreWidthMode: AutoManual;

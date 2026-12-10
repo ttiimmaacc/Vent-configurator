@@ -52,7 +52,7 @@ function stadium(cx: number, cy: number, len: number, wid: number): Pt[] {
 
 function housingJig(d: Design): Jig | null {
   const L = d.louvre;
-  if (!L) return null;
+  if (!L || d.params.louvreJoint === 'stepped') return null;
   const p = d.params;
   const G = d.grille;
   const sheet = p.jigSheetThickness;
@@ -247,6 +247,125 @@ function slotTemplate(d: Design): Jig | null {
   };
 }
 
+/** Stepped joint: no routing jig, just spacers and packers that set the louvre gaps at glue-up. */
+function spacers(d: Design): Jig | null {
+  const L = d.louvre;
+  const p = d.params;
+  if (!L || p.louvreJoint !== 'stepped') return null;
+  const G = d.grille;
+  const sw = p.stileWidth;
+  const sW = p.stepWidth;
+  const sD = p.stepDepth;
+  const back = p.stepFace !== 'front';
+  const z0 = G.z0;
+  const z1 = G.z1;
+  const k: [number, number] = back ? [z0 + sD, z1] : [z0, z1 - sD];
+  const tl = sW - RULES.LOUVRE_END_FLOAT;
+  const gap = L.throat;
+  const sections = d.cells.length;
+  const gaps = Math.max(0, L.perCell - 1) * sections;
+  const packers = p.endClearance > 0 ? 2 * sections : 0;
+  const sp = speciesOf(p.species).name;
+
+  // 1. Plan section through a louvre at the left stile. x across the vent, y is depth (front up).
+  const xo = -G.w / 2;
+  const xs = xo + sw - sW;
+  const xi = xo + sw;
+  const xe = xi + Math.max(25, sw);
+  const rb = d.rebate && !d.surround ? d.rebate : null;
+  const stileOutline: Pt[] = [
+    [xo, z0 + (rb ? rb.depth : 0)],
+    ...(rb ? ([[xo + rb.width, z0 + rb.depth], [xo + rb.width, z0]] as Pt[]) : []),
+    ...((back
+      ? [[xs, z0], [xs, k[0]], [xi, k[0]], [xi, z1]]
+      : [[xi, z0], [xi, k[1]], [xs, k[1]], [xs, z1]]) as Pt[]),
+    [xo, z1],
+  ];
+  const louvreOutline: Pt[] = back
+    ? [[xi - tl, z0], [xe, z0], [xe, z1], [xi, z1], [xi, z0 + sD], [xi - tl, z0 + sD]]
+    : [[xi, z0], [xe, z0], [xe, z1], [xi - tl, z1], [xi - tl, z1 - sD], [xi, z1 - sD]];
+  const joint: Drawing = {
+    key: 'step-joint',
+    title: 'Step joint · section',
+    subtitle: `Looking down through a louvre · front at top · stile shaded`,
+    bounds: { x0: xo, y0: z0, x1: xe, y1: z1 },
+    shapes: [
+      { pts: stileOutline, style: 'cut', closed: true },
+      { pts: louvreOutline, style: 'solid', closed: true },
+    ],
+    dims: [
+      { a: xo, b: xs, side: 'bottom', level: 1 },
+      { a: xs, b: xi, side: 'bottom', level: 1 },
+      { a: xo, b: xi, side: 'bottom', level: 2 },
+      { a: xi - tl, b: xi, side: 'top', level: 1, text: `tongue ${r1(tl)}` },
+      ...(back
+        ? [
+            { a: z0, b: z0 + sD, side: 'right' as const, level: 1 },
+            { a: z0 + sD, b: z1, side: 'right' as const, level: 1 },
+          ]
+        : [
+            { a: z0, b: z1 - sD, side: 'right' as const, level: 1 },
+            { a: z1 - sD, b: z1, side: 'right' as const, level: 1 },
+          ]),
+      { a: z0, b: z1, side: 'right', level: 2 },
+    ],
+  };
+
+  // 2. Glue-up, seen from the stepped face at the bottom left corner: rail, packer, louvres and spacers.
+  const c = d.cells[0];
+  const ys = L.centres[0].slice(0, 3);
+  const top = ys[ys.length - 1] + L.thickness / 2 + (ys.length < L.perCell ? gap : 0);
+  const yb = -G.h / 2;
+  const railTop = c.y0;
+  const shapes: DShape[] = [
+    { pts: box(xo, yb, xi, top), style: 'solid', closed: true },
+    { pts: [[xs, yb], [xs, top]], style: 'dashed', closed: false },
+    { pts: box(xi, yb, xe, railTop), style: 'solid', closed: true },
+  ];
+  for (const cy of ys) shapes.push({ pts: box(xi - tl, cy - L.thickness / 2, xe, cy + L.thickness / 2), style: 'solid', closed: true });
+  const spLen = Math.min(sw, xe - xi - 2);
+  if (p.endClearance > 0) shapes.push({ pts: box(xi, railTop, xi + spLen, railTop + p.endClearance), style: 'cut', closed: true });
+  for (let i = 0; i + 1 < ys.length; i++)
+    shapes.push({ pts: box(xi, ys[i] + L.thickness / 2, xi + spLen, ys[i + 1] - L.thickness / 2), style: 'cut', closed: true });
+  const chainY = [railTop, ...ys.flatMap((cy) => [cy - L.thickness / 2, cy + L.thickness / 2])].filter((v, i, a) => i === 0 || v - a[i - 1] > 1e-6);
+  const glue: Drawing = {
+    key: 'glue-up',
+    title: 'Glue-up with spacers',
+    subtitle: `Seen from the ${back ? 'back' : 'front'} · spacers and packer shaded · step dashed`,
+    bounds: { x0: xo, y0: yb, x1: xe, y1: top },
+    shapes,
+    dims: [
+      ...chainY.slice(1).map((v, i) => ({ a: chainY[i], b: v, side: 'right' as const, level: 1 })),
+      { a: yb, b: railTop, side: 'left', level: 1 },
+    ],
+  };
+
+  const parts: JigPart[] = [];
+  if (gaps) parts.push({ code: 'S1', name: 'Spacer', qty: 2 * gaps, l: spLen, w: G.t, t: gap, material: `${sp} offcut`, note: 'One at each end of every gap. Wax it so glue cannot grab' });
+  if (packers) parts.push({ code: 'S2', name: 'Packer', qty: packers, l: spLen, w: G.t, t: p.endClearance, material: `${sp} offcut or card`, note: 'Between the rail and the first louvre, each end' });
+
+  return {
+    name: 'Spacers',
+    purpose: `No router or jig: the louvres drop into the table-saw step and loose spacers set the gaps while the glue cures.`,
+    specs: [
+      ['Step in stiles', `${mm(sW)} wide × ${mm(sD)} deep on the ${back ? 'back' : 'front'}, full length`],
+      ['Louvre ends', `Notched to leave a ${mm(sD)} tongue, ${mm(tl)} long`],
+      ['Blade heights', `${mm(sD)} and ${mm(sW)} for the step, ${mm(G.t - sD)} for the notches`],
+      ['Gap between louvres', `${mm(gap)}${L.perCell > 1 ? ` at ${mm(L.pitch)} centres` : ''}`],
+      ['First louvre', `${mm(p.endClearance)} off the rail`],
+      ['Louvres', `${L.perCell} per section, ${L.total} in all`],
+    ],
+    steps: [
+      `Rip offcuts and plane them to exactly ${mm(gap)} thick${packers ? `, and a strip to ${mm(p.endClearance)} for the packers` : ''}. Check a spacer between two louvres matches the drawn pitch before cutting them all.`,
+      `Crosscut ${2 * gaps} spacers${packers ? ` and ${packers} packers` : ''} about ${mm(spLen)} long. Length is not critical.`,
+      `Wax every spacer so it comes out once the glue has set.`,
+      `Glue up ${back ? 'face down, so the fronts of the louvres and frame line up on the bench' : 'from the front, with the back of the frame on a flat bench'}, then plane or sand the louvres flush on the other face.`,
+    ],
+    parts,
+    drawings: [joint, glue],
+  };
+}
+
 export function buildJigs(d: Design): Jig[] {
-  return [housingJig(d), slotTemplate(d)].filter((j): j is Jig => !!j);
+  return [housingJig(d), spacers(d), slotTemplate(d)].filter((j): j is Jig => !!j);
 }
