@@ -1,4 +1,4 @@
-import type { Cell, Design, Issue, IssueFix, Params, Part, Prism, Pt, Station } from './types';
+import type { Cell, Design, Issue, IssueFix, Params, Part, PartType, Prism, Pt, Station, StockItem, StockPlan } from './types';
 import { DEFAULT_PARAMS, FIELD_GROUPS, visibleFields } from './params';
 import { buildCutList } from './cutlist';
 import { planStock } from './stock';
@@ -222,16 +222,42 @@ export function computeDesign(p: Params): Design {
     else if (depthProj > room + 1e-6)
       err('R04', `A ${r1(w)} mm louvre at ${p.louvreAngle}° needs ${r1(depthProj)} mm of depth but only ${r1(room)} mm is available inside the ${r1(Tg)} mm thickness. Reduce the louvre width or use auto width.`, ['louvreWidth', 'louvreAngle', flush ? 'insertThickness' : 'thickness', 'faceSetback'], { label: 'Use auto louvre width', patch: { louvreWidthMode: 'auto' } });
 
-    const margin = heightProj / 2 + p.endClearance;
-    const span = cellH - 2 * margin;
+    // Even: equal clear gaps above, between and below the louvres, so cellH = n·pitch + gap.
+    // Angled louvres that overlap when seen from the front leave no gap to repeat, so they keep their
+    // outer louvres at the rails (less the clearance), as does the 'ends' layout.
+    const evenCount = () => (p.louvreCountMode === 'manual' ? Math.max(1, Math.round(p.louvreCount)) : Math.max(1, Math.round((cellH - Math.max(0, p.louvrePitch - heightProj)) / p.louvrePitch)));
+    const nEven = evenCount();
+    const gapEven = (cellH - nEven * heightProj) / (nEven + 1);
+    const even = p.louvreLayout !== 'ends' && (p.louvreAngle === 0 || nEven === 1 || gapEven >= RULES.MIN_THROAT);
+    const ends = even ? 0 : p.endClearance;
     let n = 1;
-    if (span < 0) err('R03', `A section ${r1(cellH)} mm high cannot hold a louvre that stands ${r1(heightProj)} mm tall. Use fewer sections or a flatter louvre.`, ['sections', 'dividerWidth', 'louvreAngle', 'railWidth'], fewerSections(heightProj + 2 * p.endClearance));
-    else if (p.louvreCountMode === 'auto') n = Math.max(1, Math.round(span / p.louvrePitch) + 1);
-    else n = Math.max(1, Math.round(p.louvreCount));
-    const pitch = n > 1 ? span / (n - 1) : 0;
+    let margin = heightProj / 2 + ends;
+    let pitch = 0;
+    let endGap = ends;
+    if (cellH - heightProj - 2 * ends < 0)
+      err('R03', `A section ${r1(cellH)} mm high cannot hold a louvre that stands ${r1(heightProj)} mm tall. Use fewer sections or a flatter louvre.`, ['sections', 'dividerWidth', 'louvreAngle', 'railWidth'], fewerSections(heightProj + 2 * ends));
+    else if (even) {
+      n = nEven;
+      endGap = gapEven;
+      margin = endGap + heightProj / 2;
+      pitch = n > 1 ? endGap + heightProj : 0;
+    } else {
+      n = p.louvreCountMode === 'manual' ? Math.max(1, Math.round(p.louvreCount)) : Math.max(1, Math.round((cellH - 2 * margin) / p.louvrePitch) + 1);
+      pitch = n > 1 ? (cellH - 2 * margin) / (n - 1) : 0;
+    }
+    const span = cellH - 2 * margin;
     const throat = n > 1 ? pitch * Math.cos(a) - t : 0;
-    if (n > 1 && throat < RULES.MIN_THROAT)
-      err('R05', `Louvres are too close: the gap between them is ${r1(throat)} mm. Use fewer louvres, a wider spacing or thinner louvres.`, [p.louvreCountMode === 'auto' ? 'louvrePitch' : 'louvreCount', 'louvreThickness', 'louvreAngle'], spacingFix(span, t, a));
+    const evenFix = (): IssueFix | undefined => {
+      let most = n;
+      while (most > 1 && (((cellH - most * heightProj) / (most + 1) + heightProj) * Math.cos(a) - t < RULES.MIN_THROAT || (cellH - most * heightProj) / (most + 1) < RULES.MIN_THROAT)) most--;
+      if (most < 2) return { label: 'Use 1 louvre per section', patch: { louvreCountMode: 'manual', louvreCount: 1 } };
+      if (p.louvreCountMode === 'manual') return { label: `Use ${most} louvres per section`, patch: { louvreCount: most } };
+      return setTo('louvrePitch', ceilHalf((cellH - most * heightProj) / (most + 1) + heightProj));
+    };
+    if (even && n > 0 && endGap < RULES.MIN_THROAT && n > 1)
+      err('R05', `Louvres are too close: the gap between them is ${r1(endGap)} mm. Use fewer louvres, a wider spacing or thinner louvres.`, [p.louvreCountMode === 'auto' ? 'louvrePitch' : 'louvreCount', 'louvreThickness', 'louvreAngle'], evenFix());
+    else if (n > 1 && throat < RULES.MIN_THROAT)
+      err('R05', `Louvres are too close: the gap between them is ${r1(throat)} mm. Use fewer louvres, a wider spacing or thinner louvres.`, [p.louvreCountMode === 'auto' ? 'louvrePitch' : 'louvreCount', 'louvreThickness', 'louvreAngle'], even ? evenFix() : spacingFix(span, t, a));
     else if (n > 1 && throat < 3) warn('R05', `The gap between louvres is only ${r1(throat)} mm.`, [p.louvreCountMode === 'auto' ? 'louvrePitch' : 'louvreCount', 'louvreThickness']);
 
     if (stepped) {
@@ -265,7 +291,7 @@ export function computeDesign(p: Params): Design {
     const centres = cells.map((c) =>
       Array.from({ length: n }, (_, j) => (n > 1 ? c.y0 + margin + j * pitch : (c.y0 + c.y1) / 2)),
     );
-    louvre = { width: w, thickness: t, angle: p.louvreAngle, length, depthProj, heightProj, pitch, perCell: n, total: n * sections, throat, sightGap: Math.max(0, pitch - heightProj), centres };
+    louvre = { width: w, thickness: t, angle: p.louvreAngle, length, depthProj, heightProj, pitch, perCell: n, total: n * sections, throat, endGap, sightGap: Math.max(0, pitch - heightProj), centres };
   }
 
   // Slots.
@@ -317,6 +343,24 @@ export function computeDesign(p: Params): Design {
       warn('R15', `The template plate needs to be at least ${up5(needW)} mm wide to hold the slot and the index key.`, ['jigPlateWidth'], setTo('jigPlateWidth', up5(needW)));
   }
 
+  // Internal tunnel: a separate sleeve behind the spigot that lines the wall opening and hides the duct.
+  // Its outside fills the opening (less the clearance each side); its walls are its own, independent of the spigot.
+  let tunnel: Design['tunnel'];
+  if (p.tunnel) {
+    if (!rebate)
+      err('R17', 'The tunnel starts at the locating rebate. Turn the locating rebate on so the spigot can sit in front of it.', ['tunnel', 'locatingRebate'], { label: 'Turn on the locating rebate', patch: { locatingRebate: true } });
+    const outer = { w: openW - 2 * p.fitClearance, h: openH - 2 * p.fitClearance };
+    const inner = { w: outer.w - 2 * p.tunnelSide, h: outer.h - p.tunnelTop - p.tunnelBottom };
+    if (inner.w < RULES.MIN_CLEAR || inner.h < RULES.MIN_CLEAR)
+      err('R17', `The tunnel walls leave only ${r1(inner.w)} × ${r1(inner.h)} mm inside. Use thinner walls.`, ['tunnelSide', 'tunnelTop', 'tunnelBottom']);
+    else if (inner.w < clearW - 0.01 || inner.h < clearH - 0.01)
+      warn('R17', `The tunnel is ${r1(inner.w)} × ${r1(inner.h)} mm inside, smaller than the spigot's ${r1(clearW)} × ${r1(clearH)} mm inside, so its walls will show through the vent.`, ['tunnelSide', 'tunnelTop', 'tunnelBottom']);
+    const thickest = Math.max(p.tunnelSide, p.tunnelTop, p.tunnelBottom);
+    if (thickest > p.tunnelStockThickness)
+      err('R17', `Tunnel boards (${p.tunnelStockThickness} mm) are thinner than the thickest tunnel wall (${r1(thickest)} mm).`, ['tunnelStockThickness', 'tunnelSide', 'tunnelTop', 'tunnelBottom'], setTo('tunnelStockThickness', ceilHalf(thickest)));
+    tunnel = { length: p.tunnelLength, outer, inner, side: p.tunnelSide, top: p.tunnelTop, bottom: p.tunnelBottom, z0: -p.tunnelLength, z1: 0 };
+  }
+
   // Dowels: two per joint when the rail is at least four dowel diameters wide, otherwise one.
   const dowelled = louvred && p.joinery !== 'stub-tenon';
   const cornerJoints = louvred && p.joinery === 'dowel' ? 4 : 0;
@@ -340,6 +384,10 @@ export function computeDesign(p: Params): Design {
     rebate,
     dowels,
     stations: [],
+    tunnel,
+    tunnelParts: [],
+    tunnelCutList: [],
+    tunnelStock: null,
     openArea: { mm2: 0, pctOfFace: 0, basis: '' },
     parts: [],
     cutList: [],
@@ -684,7 +732,7 @@ export function computeDesign(p: Params): Design {
   let mm2 = 0;
   let basis = '';
   if (louvre) {
-    mm2 = sections * cellW * (Math.max(0, louvre.perCell - 1) * louvre.throat + 2 * p.endClearance);
+    mm2 = sections * cellW * (Math.max(0, louvre.perCell - 1) * louvre.throat + 2 * louvre.endGap);
     basis = 'Sum of the gaps between louvres, measured square to the louvre faces, times the louvre clear length';
   } else if (slot) {
     const w = slot.width;
@@ -696,6 +744,57 @@ export function computeDesign(p: Params): Design {
   const stockResult = planStock(parts, p);
   issues.push(...stockResult.issues);
 
+  // Tunnel parts: sides full height, top and bottom between them. Grain runs into the wall.
+  const tunnelParts: Part[] = [];
+  let tunnelCutList: Design['tunnelCutList'] = [];
+  let tunnelStock: StockPlan | null = null;
+  if (tunnel) {
+    const T = tunnel;
+    const { w: Wo, h: Ho } = T.outer;
+    const between = Wo - 2 * T.side;
+    const yb = -Ho / 2;
+    const yt = Ho / 2;
+    const blank = (width: number): StockItem[] =>
+      width <= p.tunnelStockWidth
+        ? [{ length: T.length, ripWidth: width }]
+        : Array.from({ length: Math.ceil((width + RULES.PANEL_WIDTH_ALLOWANCE) / p.tunnelStockWidth) }, () => ({
+            length: T.length + RULES.PANEL_LENGTH_ALLOWANCE,
+            ripWidth: p.tunnelStockWidth,
+            note: 'Tunnel blank strip, full board width',
+          }));
+    const strips = (width: number) => blank(width).length;
+    const note = (width: number, base: string) => (strips(width) > 1 ? `${base}. Glue up from ${strips(width)} strips, grain along the length, then trim` : base);
+    const board = (id: string, type: PartType, name: string, x0: number, y0: number, x1: number, y1: number, width: number, thickness: number, n: string, ex: [number, number, number]): Part => ({
+      id, code: '', type, name, length: T.length, width, thickness,
+      note: note(width, n),
+      prisms: [{ axis: 'z', outline: rect(x0, y0, x1, y1), from: T.z0, to: T.z1 }],
+      front: [{ outline: rect(x0, y0, x1, y1) }],
+      explode: ex,
+      stock: blank(width),
+    });
+    tunnelParts.push(
+      board('TUN-L', 'tunnelSide', 'Tunnel side', -Wo / 2, yb, -Wo / 2 + T.side, yt, Ho, T.side, 'Full height, top and bottom fit between', [-0.6, 0, -1.2]),
+      board('TUN-R', 'tunnelSide', 'Tunnel side', Wo / 2 - T.side, yb, Wo / 2, yt, Ho, T.side, 'Full height, top and bottom fit between', [0.6, 0, -1.2]),
+      board('TUN-T', 'tunnelTop', 'Tunnel top', -between / 2, yt - T.top, between / 2, yt, between, T.top, 'Fits between the sides', [0, 0.6, -1.2]),
+      board('TUN-B', 'tunnelBottom', 'Tunnel bottom', -between / 2, yb, between / 2, yb + T.bottom, between, T.bottom, 'Fits between the sides', [0, -0.6, -1.2]),
+    );
+    tunnelCutList = buildCutList(tunnelParts).map((r, i) => ({ ...r, code: `T${i + 1}` }));
+    for (const part of tunnelParts) part.code = tunnelCutList.find((r) => r.partIds.includes(part.id))!.code;
+    const remap: Partial<Record<keyof Params, keyof Params>> = { stockWidth: 'tunnelStockWidth', stockLength: 'tunnelStockLength', stockThickness: 'tunnelStockThickness' };
+    const res = planStock(tunnelParts, { ...p, stockThickness: p.tunnelStockThickness, stockWidth: p.tunnelStockWidth, stockLength: p.tunnelStockLength });
+    tunnelStock = res.plan;
+    for (const i of res.issues)
+      issues.push({
+        ...i,
+        message: `Tunnel: ${i.message.replace('the board', 'the tunnel board').replace('each board', 'each tunnel board')}`,
+        fields: i.fields.map((f) => remap[f] ?? f),
+        fix: i.fix && {
+          label: i.fix.label.replace('board', 'tunnel board'),
+          patch: Object.fromEntries(Object.entries(i.fix.patch).map(([k, v]) => [remap[k as keyof Params] ?? k, v])) as Partial<Params>,
+        },
+      });
+  }
+
   return {
     ...base,
     ok: !issues.some((i) => i.level === 'error'),
@@ -703,6 +802,9 @@ export function computeDesign(p: Params): Design {
     stations,
     cutList,
     stock: stockResult.plan,
+    tunnelParts,
+    tunnelCutList,
+    tunnelStock,
     openArea: { mm2, pctOfFace: (mm2 / (W * H)) * 100, basis },
   };
 }

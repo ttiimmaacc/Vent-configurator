@@ -24,6 +24,8 @@ export interface Instructions {
   hardware: HardwareRow[];
   tools: string[];
   jigs: Jig[];
+  /** Internal tunnel, made separately from the frame. */
+  tunnel?: InstructionSet;
 }
 
 const mm = (n: number) => `${r1(n)} mm`;
@@ -146,7 +148,7 @@ export function buildInstructions(d: Design): Instructions {
     a.push({ text: `Dry fit the frame and one louvre. The louvre tongues should sit in the step with their shoulders against the stile edges and ${mm(RULES.LOUVRE_END_FLOAT)} of end float.` });
     a.push({ text: `Glue and clamp the frame (rails${d.cells.length > 1 ? ' and dividers' : ''} to stiles). Measure both diagonals: each should read ${mm(Math.hypot(G.w, G.h))}. Let it cure.` });
     a.push({
-      text: `Lay the frame ${other} face down on a flat bench so the louvres line up with that face. Working from one rail, drop in a ${mm(p.endClearance)} packer, then a louvre with glue on its tongues, then a ${mm(L.throat)} spacer at each end, then the next louvre, and so on. Weight or clamp them down and let the glue cure, then knock out the spacers.`,
+      text: `Lay the frame ${other} face down on a flat bench so the louvres line up with that face. Working from one rail, ${p.louvreLayout === 'ends' ? (L.endGap > 0 ? `drop in a ${mm(L.endGap)} packer, then` : 'start with') : `drop in a ${mm(L.endGap)} spacer at each end, then`} a louvre with glue on its tongues, then a ${mm(L.throat)} spacer at each end, then the next louvre, and so on${p.louvreLayout === 'ends' ? '' : ', finishing with spacers against the far rail'}. Weight or clamp them down and let the glue cure, then knock out the spacers.`,
       ref: 'Spacers',
     });
     a.push({ text: `Plane or sand the louvres flush with the ${face} face of the frame.` });
@@ -201,5 +203,41 @@ export function buildInstructions(d: Design): Instructions {
     hardware,
     tools: Array.from(tools),
     jigs: buildJigs(d),
+    tunnel: tunnelSteps(d),
+  };
+}
+
+function tunnelSteps(d: Design): InstructionSet | undefined {
+  const T = d.tunnel;
+  if (!T || !d.tunnelParts.length) return undefined;
+  const p = d.params;
+  const row = (type: string) => d.tunnelCutList.find((r) => r.type === type)!;
+  const side = row('tunnelSide');
+  const top = row('tunnelTop');
+  const bottom = row('tunnelBottom');
+  const glued = d.tunnelParts.filter((x) => x.stock.length > 1);
+  const thick = Array.from(new Set([T.side, T.bottom, T.top]));
+  const steps: Step[] = [
+    {
+      text: `Dress the tunnel stock separately from the frame boards: ${thick.length === 1 ? `all four parts to ${mm(T.side)}` : `the sides (${side.code}) to ${mm(T.side)}, the bottom (${bottom.code}) to ${mm(T.bottom)} and the top (${top.code}) to ${mm(T.top)}`}.`,
+    },
+  ];
+  if (glued.length)
+    steps.push({
+      text: `${Array.from(new Set(glued.map((x) => x.code))).join(' and ')}: glue up ${glued[0].stock.length} strips edge to edge for each, grain running along the ${mm(T.length)} length. When cured, flatten and trim to width.`,
+    });
+  steps.push({
+    text: `Crosscut all four parts to ${mm(T.length)}. Rip the sides to ${mm(side.width)} and the top and bottom to ${mm(top.width)}.`,
+  });
+  steps.push({
+    text: `Glue and pin the top and bottom between the sides so the box measures ${r1(T.outer.w)} × ${r1(T.outer.h)} mm outside and ${r1(T.inner.w)} × ${r1(T.inner.h)} mm inside. Measure both diagonals across the open end: each should read ${mm(Math.hypot(T.outer.w, T.outer.h))}.`,
+  });
+  steps.push({
+    text: `Slide the tunnel into the wall opening over the existing duct, with its front end ${mm(d.rebate?.depth ?? 0)} back from the wall face so the vent's spigot seats against it. Its inside faces line up with the inner edges of the stiles and rails. Fixings are your choice and are not specified here.`,
+  });
+  return {
+    title: 'Internal tunnel',
+    steps,
+    check: `Inside ${r1(T.inner.w)} × ${r1(T.inner.h)} mm, flush with the frame's clear opening, outside ${r1(T.outer.w)} × ${r1(T.outer.h)} mm, and the box is square.`,
   };
 }

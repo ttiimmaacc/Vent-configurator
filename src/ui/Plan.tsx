@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import type { Design } from '../engine';
-import { allDrawings, buildInstructions, r1, speciesOf } from '../engine';
+import { allDrawings, buildInstructions, r1, speciesOf, tunnelDrawings } from '../engine';
 import type { InstructionSet } from '../engine';
 import { DrawingSvg } from './DrawingSvg';
 import './plan.css';
@@ -68,6 +68,7 @@ function Steps({ set, start }: { set: InstructionSet; start: number }) {
 export function Plan({ d }: { d: Design }) {
   const [front, section, detail] = useMemo(() => allDrawings(d), [d]);
   const ins = useMemo(() => buildInstructions(d), [d]);
+  const tunnel = useMemo(() => tunnelDrawings(d), [d]);
   const sp = speciesOf(d.params.species);
   const date = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   const s = d.stock!;
@@ -400,6 +401,82 @@ export function Plan({ d }: { d: Design }) {
           </div>
         </div>
       </Page>
+
+      {d.tunnel && ins.tunnel && tunnel.length === 2 && d.tunnelStock && (
+        <Page d={d} section="Tunnel" page={7} date={date}>
+          <h2 className="title">Internal tunnel</h2>
+          <Meta
+            items={[
+              ['Length', `${r1(d.tunnel.length)}`],
+              ['Outside', `${r1(d.tunnel.outer.w)} × ${r1(d.tunnel.outer.h)}`],
+              ['Inside', `${r1(d.tunnel.inner.w)} × ${r1(d.tunnel.inner.h)}`],
+              ['Boards', `${d.tunnelStock.boards.length} × ${d.tunnelStock.stockThickness} × ${d.tunnelStock.stockWidth}`],
+            ]}
+          />
+          <div className="panels">
+            <div className="dpanel">
+              <div className="phead">1 {tunnel[1].title}</div>
+              <div className="psub">{tunnel[1].subtitle}</div>
+              <DrawingSvg drawing={tunnel[1]} width={700} height={150} maxHeight="31mm" />
+            </div>
+          </div>
+          <div className="panels two">
+            <div className="dpanel">
+              <div className="phead">2 {tunnel[0].title}</div>
+              <div className="psub">{tunnel[0].subtitle}</div>
+              <DrawingSvg drawing={tunnel[0]} width={360} height={180} maxHeight="40mm" />
+            </div>
+            <div className="dpanel">
+              <div className="phead">Cut separately</div>
+              <div className="psub">
+                {sp.name} tunnel stock, {d.tunnelStock.stockThickness} mm · {r1(d.tunnelStock.linearMetres)} m
+              </div>
+              <div className="kv">
+                {d.tunnelStock.boards.flatMap((b) =>
+                  b.rips.map((rip, ri) => {
+                    const groups = new Map<string, number>();
+                    for (const c of rip.cuts) groups.set(`${c.code} ${r1(c.length)}`, (groups.get(`${c.code} ${r1(c.length)}`) ?? 0) + 1);
+                    return [
+                      <span key={`${b.index}-${ri}-k`}>{ri === 0 ? `Board T${b.index}` : ''}</span>,
+                      <span key={`${b.index}-${ri}-v`}>
+                        {rip.ripWidth} wide <i>· {Array.from(groups, ([k, n]) => `${k}${n > 1 ? ` ×${n}` : ''}`).join(' · ')}</i>
+                      </span>,
+                    ];
+                  }),
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="ghead">Tunnel cut list</div>
+          <table className="ptable">
+            <thead>
+              <tr>
+                <th style={{ width: '9mm' }}>Code</th>
+                <th>Part</th>
+                <th className="n">Qty</th>
+                <th className="n">Length</th>
+                <th className="n">Width</th>
+                <th className="n">Thick</th>
+                <th style={{ width: '70mm' }}>Note</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.tunnelCutList.map((r) => (
+                <tr key={r.code}>
+                  <td>{r.code}</td>
+                  <td>{r.name}</td>
+                  <td className="n">{r.qty}</td>
+                  <td className="n">{r.length}</td>
+                  <td className="n">{r.width}</td>
+                  <td className="n">{r.thickness}</td>
+                  <td className="grey">{r.note}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Steps set={ins.tunnel} start={ins.machining.steps.length + ins.assembly.steps.length + 1} />
+        </Page>
+      )}
     </div>
   );
 }

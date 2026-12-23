@@ -91,13 +91,16 @@ export function Viewer3D({ design, stale }: { design: Design; stale: boolean }) 
   const [view, setView] = useState<{ name: ViewName; n: number }>({ name: 'iso', n: 0 });
   const [explode, setExplode] = useState(0);
   const [wall, setWall] = useState(false);
+  const [showTunnel, setShowTunnel] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
   const [arOpen, setArOpen] = useState(false);
   const color = speciesOf(design.params.species).color;
   const size = Math.max(design.overall.w, design.overall.h);
   const base = size * 0.3 + 20;
-  const sel = design.parts.find((p) => p.id === selected);
-  const row = sel && design.cutList.find((r) => r.code === sel.code);
+  const tunnelOn = showTunnel && design.tunnelParts.length > 0;
+  const visible = tunnelOn ? [...design.parts, ...design.tunnelParts] : design.parts;
+  const sel = visible.find((p) => p.id === selected);
+  const row = sel && [...design.cutList, ...design.tunnelCutList].find((r) => r.code === sel.code);
 
   return (
     <div className="viewer">
@@ -107,7 +110,7 @@ export function Viewer3D({ design, stale }: { design: Design; stale: boolean }) 
         <directionalLight position={[400, 600, 800]} intensity={1.5} />
         <directionalLight position={[-500, 200, -700]} intensity={0.9} />
         <group position={[0, 0, -design.overall.t / 2]}>
-          {design.parts.map((part) => (
+          {visible.map((part) => (
             <PartMesh
               key={part.id}
               part={part}
@@ -138,6 +141,11 @@ export function Viewer3D({ design, stale }: { design: Design; stale: boolean }) 
         <label className="check-inline">
           <input type="checkbox" checked={wall} onChange={(e) => setWall(e.target.checked)} /> Wall
         </label>
+        {design.tunnelParts.length > 0 && (
+          <label className="check-inline">
+            <input type="checkbox" checked={showTunnel} onChange={(e) => setShowTunnel(e.target.checked)} /> Tunnel
+          </label>
+        )}
         <button className="ar-btn" onClick={() => setArOpen(true)}>
           View in your space
         </button>

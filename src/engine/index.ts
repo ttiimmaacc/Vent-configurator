@@ -5,7 +5,7 @@ export { buildInstructions } from './instructions';
 export type { Instructions, InstructionSet, Step } from './instructions';
 export { buildJigs } from './jigs';
 export type { Jig, JigPart } from './jigs';
-export { allDrawings, frontDrawing, sectionDrawing, detailDrawing } from './drawings';
+export { allDrawings, frontDrawing, sectionDrawing, detailDrawing, tunnelDrawings } from './drawings';
 export type { Drawing, DShape, DDim } from './drawings';
 export { cutListCsv, partsCsv, stockCsv, materialsCsv, toCsv } from './csv';
 export { BUILT_IN_PRESETS } from './presets';

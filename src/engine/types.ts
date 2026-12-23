@@ -10,6 +10,8 @@ export type AutoManual = 'auto' | 'manual';
 /** housed: louvre ends sit in routed housings. stepped: table-saw step on the stile edge, louvre ends notched to match. */
 export type LouvreJoint = 'housed' | 'stepped';
 export type StepFace = 'back' | 'front';
+/** even: equal gaps above, between and below the louvres. ends: outer louvres sit at the rails, less the clearance. */
+export type LouvreLayout = 'even' | 'ends';
 
 export interface Params {
   construction: Construction;
@@ -38,6 +40,7 @@ export interface Params {
   stepWidth: number;
   stepDepth: number;
   stepFace: StepFace;
+  louvreLayout: LouvreLayout;
   louvreThickness: number;
   louvreAngle: number;
   louvreWidthMode: AutoManual;
@@ -68,6 +71,16 @@ export interface Params {
   kerf: number;
   endTrim: number;
 
+  /** Internal tunnel: a four-board sleeve behind the locating spigot that lines the wall opening. Cut from its own stock. */
+  tunnel: boolean;
+  tunnelLength: number;
+  tunnelSide: number;
+  tunnelBottom: number;
+  tunnelTop: number;
+  tunnelStockThickness: number;
+  tunnelStockWidth: number;
+  tunnelStockLength: number;
+
   /** Shop-made jig. These shape the jig only, never the vent, so they are left out of the design ID. */
   jigBushDiameter: number;
   jigCutterDiameter: number;
@@ -91,7 +104,7 @@ export interface Prism {
   to: number;
 }
 
-export type PartType = 'stile' | 'rail' | 'divider' | 'louvre' | 'panel' | 'surroundH' | 'surroundV';
+export type PartType = 'stile' | 'rail' | 'divider' | 'louvre' | 'panel' | 'surroundH' | 'surroundV' | 'tunnelSide' | 'tunnelTop' | 'tunnelBottom';
 
 export interface StockItem {
   length: number;
@@ -213,6 +226,8 @@ export interface Design {
     perCell: number;
     total: number;
     throat: number;
+    /** Clear gap between a rail (or divider) and the nearest louvre, measured vertically. */
+    endGap: number;
     sightGap: number;
     centres: number[][];
   };
@@ -221,6 +236,11 @@ export interface Design {
   rebate?: { width: number; depth: number };
   dowels: { perJoint: number; joints: number; total: number; diameter: number };
   stations: Station[];
+  /** Internal tunnel, behind the spigot: z from z0 (deep in the wall) to z1 (the spigot's back face). */
+  tunnel?: { length: number; outer: { w: number; h: number }; inner: { w: number; h: number }; side: number; top: number; bottom: number; z0: number; z1: number };
+  tunnelParts: Part[];
+  tunnelCutList: CutRow[];
+  tunnelStock: StockPlan | null;
   openArea: { mm2: number; pctOfFace: number; basis: string };
   parts: Part[];
   cutList: CutRow[];

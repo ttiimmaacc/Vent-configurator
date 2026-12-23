@@ -82,6 +82,12 @@ export function frontDrawing(d: Design): Drawing {
   dims.push(...chain(ys, 'left', 1));
   dims.push({ a: -H / 2, b: H / 2, side: 'left', level: 2 });
   dims.push({ a: -d.opening.w / 2, b: d.opening.w / 2, side: 'top', level: 1, text: `opening ${r1(d.opening.w)}` });
+  if (d.rebate && !flush) {
+    const sw = d.opening.w / 2 - p.fitClearance;
+    shapes.push({ pts: box(-sw, -d.opening.h / 2 + p.fitClearance, sw, d.opening.h / 2 - p.fitClearance), style: 'thin', closed: true });
+    dims.push({ a: -sw, b: -d.clear.w / 2, side: 'top', level: 2, text: `spigot ${r1(sw - d.clear.w / 2)}` });
+    dims.push({ a: d.clear.w / 2, b: sw, side: 'top', level: 2, text: `spigot ${r1(sw - d.clear.w / 2)}` });
+  }
   dims.push({ a: -d.opening.h / 2, b: d.opening.h / 2, side: 'right', level: 1, text: `opening ${r1(d.opening.h)}` });
 
   return {
@@ -89,7 +95,7 @@ export function frontDrawing(d: Design): Drawing {
     title: 'Front elevation',
     subtitle: flush
       ? `Surround ${r1(W)} × ${r1(H)} · insert ${r1(G.w)} × ${r1(G.h)} · opening dashed`
-      : `${r1(W)} × ${r1(H)} overall · opening dashed`,
+      : `${r1(W)} × ${r1(H)} overall · opening dashed${d.rebate ? ' · spigot outline thin' : ''}`,
     bounds: { x0: -W / 2, y0: -H / 2, x1: W / 2, y1: H / 2 },
     shapes,
     dims,
@@ -97,7 +103,7 @@ export function frontDrawing(d: Design): Drawing {
 }
 
 /** Section shapes in [z, y] coordinates, cut on the vertical plane through the first section. */
-function sectionShapes(d: Design): DShape[] {
+export function sectionShapes(d: Design): DShape[] {
   const c0 = d.cells[0];
   const xc = (c0.x0 + c0.x1) / 2 + 0.0137;
   const G = d.grille;
@@ -129,7 +135,12 @@ export function sectionDrawing(d: Design): Drawing {
   const G = d.grille;
   const dims: DDim[] = [{ a: 0, b: T, side: 'bottom', level: 1 }];
   if (d.surround) dims.push({ a: G.z0, b: G.z1, side: 'top', level: 1, text: `insert ${r1(G.t)}` });
-  else if (d.rebate) dims.push({ a: 0, b: d.rebate.depth, side: 'top', level: 1 });
+  else if (d.rebate) {
+    dims.push({ a: 0, b: d.rebate.depth, side: 'top', level: 1, text: `spigot ${r1(d.rebate.depth)} deep` });
+    const so = d.opening.h / 2 - d.params.fitClearance;
+    dims.push({ a: d.clear.h / 2, b: so, side: 'left', level: 1, text: `spigot ${r1(so - d.clear.h / 2)}` });
+    dims.push({ a: -so, b: -d.clear.h / 2, side: 'left', level: 1, text: `spigot ${r1(so - d.clear.h / 2)}` });
+  }
   dims.push({ a: -H / 2, b: H / 2, side: 'right', level: 1 });
   const L = d.louvre;
   return {
@@ -157,7 +168,7 @@ export function detailDrawing(d: Design): Drawing {
     key: 'detail',
     title: L ? 'Louvre detail' : 'Slot detail',
     subtitle: L
-      ? `Gap between louvres ${r1(L.throat)} · housing ${r1(d.params.housingDepth)} deep`
+      ? `Gap between louvres ${r1(L.throat)} · ${d.params.louvreJoint === 'stepped' ? `step ${r1(d.params.stepWidth)} × ${r1(d.params.stepDepth)}` : `housing ${r1(d.params.housingDepth)} deep`}`
       : `Slot ${r1(d.slot!.width)} · timber between ${r1(d.slot!.web)}`,
     bounds: { x0: G.z0 - 4, y0: -G.h / 2 - 3, x1: G.z1 + 4, y1: Math.min(top, G.h / 2) },
     shapes: sectionShapes(d),
@@ -166,3 +177,51 @@ export function detailDrawing(d: Design): Drawing {
 }
 
 export const allDrawings = (d: Design): Drawing[] => [frontDrawing(d), sectionDrawing(d), detailDrawing(d)];
+
+/** Internal tunnel: an end view looking into the wall, and a long section with the vent at the front. */
+export function tunnelDrawings(d: Design): Drawing[] {
+  const T = d.tunnel;
+  if (!T || !d.tunnelParts.length) return [];
+  const { w: Wo } = T.outer;
+  const yb = -T.outer.h / 2;
+  const yt = T.outer.h / 2;
+  const sw = d.opening.w - 2 * d.params.fitClearance;
+  const sh = d.opening.h - 2 * d.params.fitClearance;
+  const end: Drawing = {
+    key: 'tunnel-end',
+    title: 'Tunnel end view',
+    subtitle: `Looking into the wall · spigot inside edge dashed`,
+    bounds: { x0: -Math.max(Wo, sw) / 2, y0: Math.min(yb, -sh / 2), x1: Math.max(Wo, sw) / 2, y1: Math.max(yt, sh / 2) },
+    shapes: [
+      ...d.tunnelParts.map((part): DShape => ({ pts: part.front[0].outline, style: 'cut', closed: true })),
+      { pts: box(-d.clear.w / 2, -d.clear.h / 2, d.clear.w / 2, d.clear.h / 2), style: 'dashed', closed: true },
+    ],
+    dims: [
+      ...chain([-Wo / 2, -Wo / 2 + T.side, Wo / 2 - T.side, Wo / 2], 'bottom', 1),
+      { a: -Wo / 2, b: Wo / 2, side: 'bottom', level: 2 },
+      ...chain([yb, yb + T.bottom, yt - T.top, yt], 'left', 1),
+      { a: yb, b: yt, side: 'left', level: 2 },
+    ],
+  };
+  const { h: H, t: Tv } = d.overall;
+  const oh = d.opening.h / 2;
+  const long: Drawing = {
+    key: 'tunnel-section',
+    title: 'Long section',
+    subtitle: `Tunnel behind the spigot · existing duct and wall dashed · room side right`,
+    bounds: { x0: T.z0 - 6, y0: -H / 2, x1: Tv, y1: H / 2 },
+    shapes: [
+      ...sectionShapes(d),
+      { pts: box(T.z0, yt - T.top, T.z1, yt), style: 'cut', closed: true },
+      { pts: box(T.z0, yb, T.z1, yb + T.bottom), style: 'cut', closed: true },
+      { pts: [[T.z0 - 6, oh], [-25, oh]], style: 'dashed', closed: false },
+      { pts: [[T.z0 - 6, -oh], [-25, -oh]], style: 'dashed', closed: false },
+    ],
+    dims: [
+      { a: T.z0, b: T.z1, side: 'bottom', level: 1 },
+      { a: T.z0, b: d.rebate ? d.rebate.depth : 0, side: 'bottom', level: 2, text: `${r1(T.length + (d.rebate?.depth ?? 0))} into the wall` },
+      ...chain([yb, yb + T.bottom, yt - T.top, yt], 'left', 1),
+    ],
+  };
+  return [end, long];
+}

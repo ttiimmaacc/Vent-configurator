@@ -28,6 +28,7 @@ export const DEFAULT_PARAMS: Params = {
   stepWidth: 5,
   stepDepth: 5,
   stepFace: 'back',
+  louvreLayout: 'even',
   louvreAngle: 45,
   louvreWidthMode: 'auto',
   louvreWidth: 18,
@@ -56,6 +57,15 @@ export const DEFAULT_PARAMS: Params = {
   stockLength: 2400,
   kerf: 3,
   endTrim: 10,
+
+  tunnel: false,
+  tunnelLength: 750,
+  tunnelSide: 10,
+  tunnelBottom: 10,
+  tunnelTop: 7,
+  tunnelStockThickness: 12,
+  tunnelStockWidth: 140,
+  tunnelStockLength: 2400,
 
   jigBushDiameter: 10,
   jigCutterDiameter: 5,
@@ -229,11 +239,18 @@ export const FIELD_GROUPS: FieldGroup[] = [
           { value: 'manual', label: 'Set per section' },
         ],
       },
+      {
+        kind: 'select', key: 'louvreLayout', label: 'Spacing',
+        options: [
+          { value: 'even', label: 'Even: same gap at the rails as between louvres' },
+          { value: 'ends', label: 'Outer louvres against the rails' },
+        ],
+      },
       { kind: 'number', key: 'louvrePitch', label: 'Target spacing, centre to centre', min: 5, max: 80, step: 0.5, unit: 'mm', when: (p) => p.louvreCountMode === 'auto' },
       { kind: 'number', key: 'louvreCount', label: 'Louvres per section', min: 1, max: 80, step: 1, unit: '', when: (p) => p.louvreCountMode === 'manual' },
       { kind: 'number', key: 'housingDepth', label: 'Housing depth in stile', min: 2, max: 15, step: 0.5, unit: 'mm', when: housed },
       { kind: 'number', key: 'faceSetback', label: 'Setback from each face', min: 0.5, max: 10, step: 0.5, unit: 'mm', when: housed, hint: 'Keeps the housings blind: timber left between the housing and each face.' },
-      { kind: 'number', key: 'endClearance', label: 'Clearance to rails', min: 0, max: 10, step: 0.5, unit: 'mm' },
+      { kind: 'number', key: 'endClearance', label: 'Clearance to rails', min: 0, max: 10, step: 0.5, unit: 'mm', when: (p) => p.louvreLayout === 'ends' },
     ],
   },
   {
@@ -270,6 +287,19 @@ export const FIELD_GROUPS: FieldGroup[] = [
       { kind: 'number', key: 'insertThickness', label: 'Insert thickness', min: 8, max: 40, step: 0.5, unit: 'mm', when: flush },
       { kind: 'number', key: 'ledgeWidth', label: 'Ledge width', min: 4, max: 30, step: 0.5, unit: 'mm', when: flush, hint: 'The lip in the surround that the insert rests on.' },
       { kind: 'number', key: 'insertClearance', label: 'Insert clearance, each side', min: 0, max: 3, step: 0.25, unit: 'mm', when: flush },
+    ],
+  },
+  {
+    title: 'Internal tunnel',
+    fields: [
+      { kind: 'toggle', key: 'tunnel', label: 'Add an internal tunnel', hint: 'A timber sleeve that runs from the locating rebate into the wall and hides the existing duct. Cut separately from the frame.' },
+      { kind: 'number', key: 'tunnelLength', label: 'Tunnel length', min: 50, max: 2000, step: 5, unit: 'mm', when: (p) => p.tunnel, hint: 'Measured back from the spigot.' },
+      { kind: 'number', key: 'tunnelSide', label: 'Side thickness', min: 4, max: 30, step: 0.5, unit: 'mm', when: (p) => p.tunnel },
+      { kind: 'number', key: 'tunnelBottom', label: 'Bottom thickness', min: 4, max: 30, step: 0.5, unit: 'mm', when: (p) => p.tunnel },
+      { kind: 'number', key: 'tunnelTop', label: 'Top thickness', min: 4, max: 30, step: 0.5, unit: 'mm', when: (p) => p.tunnel },
+      { kind: 'number', key: 'tunnelStockThickness', label: 'Tunnel board thickness', min: 4, max: 40, step: 0.5, unit: 'mm', when: (p) => p.tunnel },
+      { kind: 'number', key: 'tunnelStockWidth', label: 'Tunnel board width', min: 30, max: 400, step: 1, unit: 'mm', when: (p) => p.tunnel },
+      { kind: 'number', key: 'tunnelStockLength', label: 'Tunnel board length', min: 300, max: 6000, step: 50, unit: 'mm', when: (p) => p.tunnel },
     ],
   },
   {

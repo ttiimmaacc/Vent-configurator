@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_PRESETS, DEFAULT_PARAMS, RULES, allDrawings, buildInstructions, buildJigs, computeDesign, cutListCsv, r1 } from './index';
+import { BUILT_IN_PRESETS, DEFAULT_PARAMS, RULES, allDrawings, buildInstructions, buildJigs, tunnelDrawings, computeDesign, cutListCsv, r1 } from './index';
 import type { Design, Params } from './index';
 
 const make = (over: Partial<Params> = {}) => computeDesign({ ...DEFAULT_PARAMS, ...over });
@@ -89,8 +89,8 @@ describe('invariants across the configuration grid', () => {
         const cell = d.cells[Number(part.id.split('-')[1]) - 1];
         for (const pr of part.prisms)
           for (const [y, z] of pr.outline) {
-            expect(y).toBeGreaterThanOrEqual(cell.y0 + p.endClearance - 1e-6);
-            expect(y).toBeLessThanOrEqual(cell.y1 - p.endClearance + 1e-6);
+            expect(y).toBeGreaterThanOrEqual(cell.y0 + d.louvre!.endGap - 1e-6);
+            expect(y).toBeLessThanOrEqual(cell.y1 - d.louvre!.endGap + 1e-6);
             expect(z).toBeGreaterThanOrEqual(d.grille.z0 + setback - 1e-6);
             expect(z).toBeLessThanOrEqual(d.grille.z1 - setback + 1e-6);
           }
@@ -463,7 +463,7 @@ describe('stepped louvre joint', () => {
     expect(ins.machining.steps.some((s) => /rout/i.test(s.text))).toBe(false);
     const spacer = ins.jigs[0].parts.find((x) => x.code === 'S1')!;
     expect(spacer.t).toBeCloseTo(d.louvre!.throat, 6);
-    expect(spacer.qty).toBe(2 * (d.louvre!.perCell - 1));
+    expect(spacer.qty).toBe(2 * (d.louvre!.perCell + 1)); // even layout: the rail gaps take spacers too
     expect(ins.assembly.steps.some((s) => s.ref === 'Spacers')).toBe(true);
   });
 
@@ -475,5 +475,125 @@ describe('stepped louvre joint', () => {
       expect(e.length, JSON.stringify(over)).toBeGreaterThan(0);
       for (const i of e) expect(computeDesign({ ...p, ...i.fix!.patch }).issues.some((x) => x.message === i.message)).toBe(false);
     }
+  });
+});
+
+describe('louvre spacing', () => {
+  const gapsOf = (d: ReturnType<typeof computeDesign>) => {
+    const L = d.louvre!;
+    const c = d.cells[0];
+    const ys = L.centres[0];
+    const out = [ys[0] - L.heightProj / 2 - c.y0];
+    for (let i = 1; i < ys.length; i++) out.push(ys[i] - ys[i - 1] - L.heightProj);
+    out.push(c.y1 - ys[ys.length - 1] - L.heightProj / 2);
+    return out;
+  };
+
+  it('spaces three flat louvres with equal gaps at the rails and between them', () => {
+    const p = { ...BUILT_IN_PRESETS.find((x) => x.name === 'Flat Slat Stepped')!.params, louvreCountMode: 'manual' as const, louvreCount: 3 };
+    const d = computeDesign(p);
+    expect(errors(d)).toEqual([]);
+    const gaps = gapsOf(d);
+    expect(gaps).toHaveLength(4);
+    for (const g of gaps) expect(g).toBeCloseTo((87 - 3 * 8) / 4, 6); // 87 mm clear height, three 8 mm louvres
+    expect(d.louvre!.endGap).toBeCloseTo(15.75, 6);
+  });
+
+  it('keeps equal gaps for every valid flat design in the even layout', () => {
+    for (const d of grid().map(computeDesign).filter((x) => x.ok && x.louvre && x.params.louvreAngle === 0)) {
+      const gaps = gapsOf(d);
+      for (const g of gaps) expect(g).toBeCloseTo(gaps[0], 6);
+    }
+  });
+
+  it('puts the outer louvres at the rails in the ends layout', () => {
+    const p = { ...BUILT_IN_PRESETS.find((x) => x.name === 'Flat Slat Stepped')!.params, louvreCountMode: 'manual' as const, louvreCount: 3, louvreLayout: 'ends' as const };
+    const gaps = gapsOf(computeDesign(p));
+    expect(gaps[0]).toBeCloseTo(p.endClearance, 6);
+    expect(gaps[3]).toBeCloseTo(p.endClearance, 6);
+  });
+
+  it('keeps overlapping angled louvres at the rails, where there is no gap to repeat', () => {
+    const d = computeDesign(DEFAULT_PARAMS);
+    expect(d.louvre!.heightProj).toBeGreaterThan(d.louvre!.pitch);
+    expect(d.louvre!.endGap).toBe(DEFAULT_PARAMS.endClearance);
+  });
+});
+
+describe('internal tunnel', () => {
+  const base = { ...BUILT_IN_PRESETS.find((x) => x.name === 'Flat Slat Stepped')!.params, tunnel: true };
+  const d = computeDesign(base);
+
+  it('lines the wall opening with 10 mm sides and bottom and a 7 mm top, independent of the spigot', () => {
+    expect(errors(d)).toEqual([]);
+    const T = d.tunnel!;
+    expect(T.outer).toEqual({ w: 314 - 2, h: 107 - 2 }); // wall opening less the 1 mm clearance each side
+    expect(T.inner).toEqual({ w: 312 - 20, h: 105 - 17 });
+    // Changing the spigot (stile and rail width) leaves the tunnel alone.
+    const wide = computeDesign({ ...base, stileWidth: 37, railWidth: 37 });
+    expect(wide.tunnel).toEqual(T);
+    expect(T.z1).toBe(0);
+    expect(T.z0).toBe(-750);
+    const rows = d.tunnelCutList.map((r) => [r.code, r.name, r.qty, r.length, r.width, r.thickness]);
+    expect(rows).toEqual([
+      ['T1', 'Tunnel side', 2, 750, 105, 10],
+      ['T2', 'Tunnel top', 1, 750, 292, 7],
+      ['T3', 'Tunnel bottom', 1, 750, 292, 10],
+    ]);
+  });
+
+  it('is cut separately from the frame and does not change it', () => {
+    const plain = computeDesign({ ...base, tunnel: false });
+    expect(d.cutList).toEqual(plain.cutList);
+    expect(d.stock).toEqual(plain.stock);
+    expect(d.parts.map((x) => x.id)).toEqual(plain.parts.map((x) => x.id));
+    expect(d.tunnelStock!.stockThickness).toBe(base.tunnelStockThickness);
+    const cut = d.tunnelStock!.boards.flatMap((b) => b.rips.flatMap((r) => r.cuts.map((c) => c.code)));
+    expect(new Set(cut)).toEqual(new Set(['T1', 'T2', 'T3']));
+    expect(plain.tunnelParts).toEqual([]);
+  });
+
+  it('builds a closed box whose boards do not overlap', () => {
+    const [l, r, t, b] = ['TUN-L', 'TUN-R', 'TUN-T', 'TUN-B'].map((id) => d.tunnelParts.find((x) => x.id === id)!.prisms[0]);
+    const xs = (pr: typeof l) => pr.outline.map(([x]) => x);
+    const ys = (pr: typeof l) => pr.outline.map(([, y]) => y);
+    expect(Math.max(...xs(l))).toBeCloseTo(Math.min(...xs(t)), 6);
+    expect(Math.max(...xs(t))).toBeCloseTo(Math.min(...xs(r)), 6);
+    expect(Math.max(...ys(t)) - Math.min(...ys(t))).toBeCloseTo(7, 6);
+    expect(Math.max(...ys(b)) - Math.min(...ys(b))).toBeCloseTo(10, 6);
+    for (const pr of [l, r, t, b]) {
+      expect(pr.from).toBe(-750);
+      expect(pr.to).toBe(0);
+    }
+  });
+
+  it('comes with steps, drawings and CSV rows', () => {
+    const ins = buildInstructions(d);
+    expect(ins.tunnel!.steps.length).toBeGreaterThan(3);
+    expect(ins.tunnel!.steps.some((x) => x.text.includes('750 mm'))).toBe(true);
+    expect(tunnelDrawings(d).map((x) => x.key)).toEqual(['tunnel-end', 'tunnel-section']);
+    expect(cutListCsv(d)).toContain('T2,Tunnel top,1,750,292,7');
+  });
+
+  it('needs the locating rebate and thick enough boards, with fixes', () => {
+    for (const over of [{ locatingRebate: false }, { tunnelStockThickness: 8 }]) {
+      const p = { ...base, ...over };
+      const e = errors(computeDesign(p)).filter((i) => i.rule === 'R17');
+      expect(e.length, JSON.stringify(over)).toBeGreaterThan(0);
+      const fixed = e.reduce((acc, i) => ({ ...acc, ...i.fix!.patch }), p);
+      expect(errors(computeDesign(fixed)), JSON.stringify(over)).toEqual([]);
+    }
+  });
+
+  it('warns when the tunnel walls would show inside the spigot', () => {
+    const w = computeDesign({ ...base, tunnelSide: 12 }).issues.filter((i) => i.rule === 'R17');
+    expect(w.map((i) => i.level)).toEqual(['warning']);
+  });
+
+  it('dimensions the spigot width and depth on the drawings', () => {
+    const [front, section] = allDrawings(computeDesign({ ...base, stileWidth: 37, railWidth: 37 }));
+    expect(front.dims.filter((x) => x.text === 'spigot 18').length).toBe(2);
+    expect(section.dims.filter((x) => x.text === 'spigot 18').length).toBe(2);
+    expect(section.dims.some((x) => x.text?.startsWith('spigot') && x.text.endsWith('deep'))).toBe(true);
   });
 });

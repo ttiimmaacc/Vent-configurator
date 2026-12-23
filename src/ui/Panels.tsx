@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { Design } from '../engine';
+import type { Design, StockPlan } from '../engine';
 import { RULES, allDrawings, buildInstructions, r1, speciesOf } from '../engine';
 import { DrawingSvg } from './DrawingSvg';
 
@@ -61,6 +61,46 @@ export function CutListPanel({ d }: { d: Design }) {
           </tbody>
         </table>
       </div>
+      {d.tunnelCutList.length > 0 && d.tunnel && (
+        <>
+          <h2>Internal tunnel</h2>
+          <p className="muted">
+            Cut separately from the frame parts, from {d.params.tunnelStockThickness} mm tunnel stock · {r1(d.tunnel.outer.w)} × {r1(d.tunnel.outer.h)} mm outside, {r1(d.tunnel.inner.w)} × {r1(d.tunnel.inner.h)} mm inside, {r1(d.tunnel.length)} mm long
+          </p>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Part</th>
+                  <th className="n">Qty</th>
+                  <th className="n">Length</th>
+                  <th className="n">Width</th>
+                  <th className="n">Thick</th>
+                  <th>Note</th>
+                  <th>Part IDs</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.tunnelCutList.map((r) => (
+                  <tr key={r.code}>
+                    <td>
+                      <b>{r.code}</b>
+                    </td>
+                    <td>{r.name}</td>
+                    <td className="n">{r.qty}</td>
+                    <td className="n">{r.length}</td>
+                    <td className="n">{r.width}</td>
+                    <td className="n">{r.thickness}</td>
+                    <td className="muted">{r.note}</td>
+                    <td className="mono small">{r.partIds.join(' ')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
 
       <h2>Summary</h2>
       <dl className="facts">
@@ -116,9 +156,6 @@ export function StockPanel({ d }: { d: Design }) {
   const s = d.stock;
   if (!s) return <div className="panel">No stock layout.</div>;
   const sp = speciesOf(d.params.species);
-  const VW = 1000;
-  const sx = VW / s.stockLength;
-  const sy = Math.min(1.6, 150 / s.stockWidth);
   return (
     <div className="panel">
       <h2>Timber</h2>
@@ -149,10 +186,30 @@ export function StockPanel({ d }: { d: Design }) {
       </dl>
       <h2>Stock layout</h2>
       <p className="muted">Rip to width first, then crosscut to length. Board width is drawn enlarged so narrow rips stay readable.</p>
+      <Boards s={s} />
+      {d.tunnelStock && (
+        <>
+          <h2>Internal tunnel stock</h2>
+          <p className="muted">
+            Cut separately from the frame: {d.tunnelStock.boards.length} × {sp.name} {d.tunnelStock.stockThickness} × {d.tunnelStock.stockWidth} × {d.tunnelStock.stockLength} mm · {r1(d.tunnelStock.linearMetres)} m · {r1(d.tunnelStock.yieldPct)}% yield
+          </p>
+          <Boards s={d.tunnelStock} prefix="T" />
+        </>
+      )}
+    </div>
+  );
+}
+
+function Boards({ s, prefix = '' }: { s: StockPlan; prefix?: string }) {
+  const VW = 1000;
+  const sx = VW / s.stockLength;
+  const sy = Math.min(1.6, 150 / s.stockWidth);
+  return (
+    <>
       {s.boards.map((b) => (
         <div key={b.index} className="board">
-          <div className="board-title">Board {b.index}</div>
-          <svg viewBox={`0 0 ${VW} ${s.stockWidth * sy}`} className="board-svg" role="img" aria-label={`Board ${b.index} layout`}>
+          <div className="board-title">Board {prefix}{b.index}</div>
+          <svg viewBox={`0 0 ${VW} ${s.stockWidth * sy}`} className="board-svg" role="img" aria-label={`Board ${prefix}${b.index} layout`}>
             <rect x={0} y={0} width={VW} height={s.stockWidth * sy} fill="#f6f4ef" stroke="#8b8478" strokeWidth={1} />
             {s.endTrim > 0 && <rect x={0} y={0} width={s.endTrim * sx} height={s.stockWidth * sy} fill="#cfc9bd" />}
             {b.rips.map((rip, ri) =>
@@ -187,7 +244,7 @@ export function StockPanel({ d }: { d: Design }) {
           </ul>
         </div>
       ))}
-    </div>
+    </>
   );
 }
 
@@ -207,7 +264,7 @@ export function InstructionsPanel({ d }: { d: Design }) {
           </li>
         ))}
       </ul>
-      {[ins.machining, ins.assembly].map((set) => (
+      {[ins.machining, ins.assembly, ...(ins.tunnel ? [ins.tunnel] : [])].map((set) => (
         <section key={set.title}>
           <h2>{set.title}</h2>
           <ol className="steps">

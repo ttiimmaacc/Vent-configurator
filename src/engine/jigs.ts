@@ -263,8 +263,10 @@ function spacers(d: Design): Jig | null {
   const tl = sW - RULES.LOUVRE_END_FLOAT;
   const gap = L.throat;
   const sections = d.cells.length;
-  const gaps = Math.max(0, L.perCell - 1) * sections;
-  const packers = p.endClearance > 0 ? 2 * sections : 0;
+  const even = p.louvreLayout !== 'ends';
+  // Even layout: the rail gaps match the louvre gaps, so the same spacers go there too.
+  const gaps = (Math.max(0, L.perCell - 1) + (even ? 2 : 0)) * sections;
+  const packers = !even && L.endGap > 0 ? 2 * sections : 0;
   const sp = speciesOf(p.species).name;
 
   // 1. Plan section through a louvre at the left stile. x across the vent, y is depth (front up).
@@ -324,14 +326,14 @@ function spacers(d: Design): Jig | null {
   ];
   for (const cy of ys) shapes.push({ pts: box(xi - tl, cy - L.thickness / 2, xe, cy + L.thickness / 2), style: 'solid', closed: true });
   const spLen = Math.min(sw, xe - xi - 2);
-  if (p.endClearance > 0) shapes.push({ pts: box(xi, railTop, xi + spLen, railTop + p.endClearance), style: 'cut', closed: true });
+  if (L.endGap > 0) shapes.push({ pts: box(xi, railTop, xi + spLen, railTop + L.endGap), style: 'cut', closed: true });
   for (let i = 0; i + 1 < ys.length; i++)
     shapes.push({ pts: box(xi, ys[i] + L.thickness / 2, xi + spLen, ys[i + 1] - L.thickness / 2), style: 'cut', closed: true });
   const chainY = [railTop, ...ys.flatMap((cy) => [cy - L.thickness / 2, cy + L.thickness / 2])].filter((v, i, a) => i === 0 || v - a[i - 1] > 1e-6);
   const glue: Drawing = {
     key: 'glue-up',
     title: 'Glue-up with spacers',
-    subtitle: `Seen from the ${back ? 'back' : 'front'} · spacers and packer shaded · step dashed`,
+    subtitle: `Seen from the ${back ? 'back' : 'front'} · ${even ? 'spacers' : 'spacers and packer'} shaded · step dashed`,
     bounds: { x0: xo, y0: yb, x1: xe, y1: top },
     shapes,
     dims: [
@@ -341,8 +343,8 @@ function spacers(d: Design): Jig | null {
   };
 
   const parts: JigPart[] = [];
-  if (gaps) parts.push({ code: 'S1', name: 'Spacer', qty: 2 * gaps, l: spLen, w: G.t, t: gap, material: `${sp} offcut`, note: 'One at each end of every gap. Wax it so glue cannot grab' });
-  if (packers) parts.push({ code: 'S2', name: 'Packer', qty: packers, l: spLen, w: G.t, t: p.endClearance, material: `${sp} offcut or card`, note: 'Between the rail and the first louvre, each end' });
+  if (gaps) parts.push({ code: 'S1', name: 'Spacer', qty: 2 * gaps, l: spLen, w: G.t, t: gap, material: `${sp} offcut`, note: `One at each end of every gap${even ? ', including the gaps at the rails' : ''}. Wax it so glue cannot grab` });
+  if (packers) parts.push({ code: 'S2', name: 'Packer', qty: packers, l: spLen, w: G.t, t: L.endGap, material: `${sp} offcut or card`, note: 'Between the rail and the first louvre, each end' });
 
   return {
     name: 'Spacers',
@@ -352,11 +354,11 @@ function spacers(d: Design): Jig | null {
       ['Louvre ends', `Notched to leave a ${mm(sD)} tongue, ${mm(tl)} long`],
       ['Blade heights', `${mm(sD)} and ${mm(sW)} for the step, ${mm(G.t - sD)} for the notches`],
       ['Gap between louvres', `${mm(gap)}${L.perCell > 1 ? ` at ${mm(L.pitch)} centres` : ''}`],
-      ['First louvre', `${mm(p.endClearance)} off the rail`],
+      ['At the rails', even ? `${mm(L.endGap)}, the same gap as between louvres` : `${mm(L.endGap)} off the rail`],
       ['Louvres', `${L.perCell} per section, ${L.total} in all`],
     ],
     steps: [
-      `Rip offcuts and plane them to exactly ${mm(gap)} thick${packers ? `, and a strip to ${mm(p.endClearance)} for the packers` : ''}. Check a spacer between two louvres matches the drawn pitch before cutting them all.`,
+      `Rip offcuts and plane them to exactly ${mm(even ? L.endGap : gap)} thick${packers ? `, and a strip to ${mm(L.endGap)} for the packers` : ''}. Check a spacer between two louvres matches the drawn pitch before cutting them all.`,
       `Crosscut ${2 * gaps} spacers${packers ? ` and ${packers} packers` : ''} about ${mm(spLen)} long. Length is not critical.`,
       `Wax every spacer so it comes out once the glue has set.`,
       `Glue up ${back ? 'face down, so the fronts of the louvres and frame line up on the bench' : 'from the front, with the back of the frame on a flat bench'}, then plane or sand the louvres flush on the other face.`,

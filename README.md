@@ -100,6 +100,8 @@ Defined once in `RULES` in `design.ts` and listed in the Instructions tab:
 - Glued-up panel blanks get 20 mm extra length and 10 mm extra width.
 - Two dowels per joint when the rail is at least four dowel diameters wide, otherwise one.
 - Louvre joints come two ways. **Housed**: each louvre end sits in a routed housing, cut with the shop-made housing jig. **Stepped**: a table-saw step runs the full length of the stile edge, and each louvre and rail end is notched to a matching tongue, then glued up with loose spacers and planed flush. Stepped needs flat (0°) louvres and dowelled corners, and its tongues stop 0.5 mm short of the step shoulder.
+- The optional internal tunnel is a four-board sleeve behind the locating spigot that hides the existing duct. It is a separate part from the spigot: its outside fills the wall opening (less the clearance each side) and its walls have their own thicknesses. The front elevation and vertical section dimension the spigot's width and depth. The sides run full height, and the top and bottom fit between them. It has its own cut list (T codes), its own stock layout and a plan page of its own, all separate from the frame.
+- Louvres are spaced evenly by default: the gap at each rail equals the gap between louvres. Angled louvres that overlap when seen from the front leave no gap to repeat, so their outer louvres sit at the rails, less the clearance. The "Outer louvres against the rails" option does that for any design.
 
 Validation rules R01 to R16 reject or flag designs that break these (R14 and R15 only warn about the jig settings). Each issue names the inputs behind it and, where there is one unambiguous change, a fix. An invalid design never produces parts and cannot be saved.
 
